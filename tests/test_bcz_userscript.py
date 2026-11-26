@@ -246,6 +246,88 @@ class BczParseTest(unittest.TestCase):
             self.assertNotIn(banned, self.source.lower(), "脚本里有自动提交的动作：%s" % banned)
 
 
+class BczDiagnoseTest(unittest.TestCase):
+    """认不出时**自己说清楚为什么**（这是这张派工单最重要的产出）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.node = find_node()
+        if not cls.node:
+            raise unittest.SkipTest("找不到 node")
+        cls.source = SCRIPT.read_text(encoding="utf-8")
+
+    def run_cases(self, cases: list) -> list:
+        proc = subprocess.run(
+            [self.node, str(RUNNER)],
+            input=json.dumps({"cases": cases}, ensure_ascii=False),
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, "跑测器挂了：%s" % proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertNotIn("error", payload, str(payload))
+        return payload["results"]
+
+    def diagnose(self, text: str) -> dict:
+        return self.run_cases([{"op": "diagnose", "text": text}])[0]
+
+    def candidates(self, text: str) -> list:
+        return self.run_cases([{"op": "candidates", "text": text}])[0]
+
+    def test_it_says_when_it_did_not_recognize_anything(self):
+        d = self.diagnose("今天天气不错，适合背单词")
+        self.assertFalse(d["ok"])
+        self.assertTrue(d["lines"], "没给任何诊断文字")
+        self.assertIn("没认出", d["lines"][0])
+        self.assertIn("没有命中", d["reason"])
+
+    def test_it_explains_that_the_numbers_were_remaining_ones(self):
+        """「需新学 15 需复习 1」⇒ 说清楚「这些是还要背多少，已排除」。"""
+        d = self.diagnose("需新学 15 需复习 1")
+        self.assertFalse(d["ok"])
+        joined = "\n".join(d["lines"])
+        self.assertIn("剩余量", joined)
+        self.assertIn("需新学 15", joined)
+        self.assertIn("已排除", joined)
+
+    def test_it_says_what_numbers_it_did_see(self):
+        """诊断里要列出「我看到过哪些数字」—— 她截图时这就是线索。"""
+        d = self.diagnose("今日学习 137 词 需新学 15")
+        self.assertTrue(d["ok"])
+        joined = "\n".join(d["lines"])
+        self.assertIn("137", joined)
+
+    def test_noise_numbers_are_not_offered_as_candidates(self):
+        """时间 / 百分比 / 等级 / 排名 / 页码 / 日期都不算候选。"""
+        cands = self.candidates("12:30 进度 80% Lv.7 第 3 名 连续 5 天 1/9 2026-11-26")
+        values = [c["value"] for c in cands]
+        for bad in (12, 30, 80, 7, 3, 5, 1, 9, 2026, 11, 26):
+            self.assertNotIn(bad, values, "噪声数字 %r 被当成了候选：%r" % (bad, values))
+
+    def test_a_lifetime_total_is_explained_not_used(self):
+        """累计总量（3200）⇒ 不认；但诊断里要说明「超过防呆上限」。"""
+        d = self.diagnose("学习量 3200")
+        self.assertFalse(d["ok"])
+        joined = "\n".join(d["lines"])
+        self.assertIn("防呆上限", joined)
+
+    def test_empty_text_is_explained(self):
+        d = self.diagnose("   ")
+        self.assertFalse(d["ok"])
+        self.assertIn("空", d["lines"][0])
+
+    def test_the_page_offers_a_way_to_see_the_diagnosis(self):
+        """浮层上要有一个「看诊断」的入口，不能只丢进控制台。"""
+        self.assertIn("看诊断", self.source)
+        self.assertIn("console.log", self.source)
+        # 诊断文字必须用 textContent 写（页面文字里可能带尖括号）
+        self.assertIn('pre.textContent = state.diagnosis', self.source)
+
+    def test_the_keyword_tables_tell_you_where_to_add_words(self):
+        """关键词表要自带「往哪加」的说明（不然下一个人还是要猜）。"""
+        self.assertIn("备用区", self.source)
+        self.assertIn("自动重排", self.source)
+
+
 class BczUserscriptBrowserTest(unittest.TestCase):
     """真实浏览器（Playwright）里注入脚本后的观感断言。
 

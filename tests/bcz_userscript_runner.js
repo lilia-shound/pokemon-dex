@@ -41,6 +41,10 @@ process.stdin.on('end', () => {
       results.push(api.parseCountsFromText(c.text));
     } else if (c.op === 'payload') {
       results.push(api.parseCountsFromPayload(c.payload, c.today || '2026-11-22'));
+    } else if (c.op === 'diagnose') {
+      results.push(api.diagnoseText(c.text));
+    } else if (c.op === 'candidates') {
+      results.push(api.collectNumberCandidates(c.text));
     } else if (c.op === 'url') {
       results.push(api.landingUrl(c.n));
     } else {

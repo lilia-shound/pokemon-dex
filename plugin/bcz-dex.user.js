@@ -58,6 +58,16 @@
     "背了", "记住了", "已斩",
   ];
 
+  // ──────────────────────────────────────────────────────────────
+  // 备用区：真机上发现新写法，就加进上面那个数组（**加完不用改别处**）。
+  // 匹配时 labelRegex() 会按长度自动重排，长的优先 —— 所以不用手工维护顺序。
+  // 唯一的规矩：别把「还要背多少」的写法加成正面标签（那是 REMAINING_LABELS 的事）。
+  //
+  // 例（确实见到再取消注释）：
+  //   "今日词数", "今日累计", "今日扫词",
+  // ──────────────────────────────────────────────────────────────
+
+
   /**
    * 关键词清单 —— **分量**类（新学 / 复习）。
    * 两个都有 ⇒ 相加（口径就是「新学 + 复习」）；只有一个 ⇒ 当成半个口径，会在浮层上说清楚。
@@ -65,9 +75,29 @@
   const NEW_LABELS = [
     "今日新学", "今天新学", "本日新学", "新学单词", "新学", "新词",
   ];
+
+  // ──────────────────────────────────────────────────────────────
+  // 备用区：真机上发现新写法，就加进上面那个数组（**加完不用改别处**）。
+  // 匹配时 labelRegex() 会按长度自动重排，长的优先 —— 所以不用手工维护顺序。
+  // 唯一的规矩：别把「还要背多少」的写法加成正面标签（那是 REMAINING_LABELS 的事）。
+  //
+  // 例（确实见到再取消注释）：
+  //   "今日词数", "今日累计", "今日扫词",
+  // ──────────────────────────────────────────────────────────────
+
   const REVIEW_LABELS = [
     "今日复习", "今天复习", "本日复习", "已复习", "复习了", "复习",
   ];
+
+  // ──────────────────────────────────────────────────────────────
+  // 备用区：真机上发现新写法，就加进上面那个数组（**加完不用改别处**）。
+  // 匹配时 labelRegex() 会按长度自动重排，长的优先 —— 所以不用手工维护顺序。
+  // 唯一的规矩：别把「还要背多少」的写法加成正面标签（那是 REMAINING_LABELS 的事）。
+  //
+  // 例（确实见到再取消注释）：
+  //   "今日词数", "今日累计", "今日扫词",
+  // ──────────────────────────────────────────────────────────────
+
 
   /**
    * **排除清单** —— 这些标签后面的数字是「**还要**背多少」，不是今天的成果。
@@ -84,6 +114,16 @@
     "待复习", "待新学", "待学习", "待背", "待完成",
     "未学习", "未学", "未背", "未完成", "未掌握",
   ];
+
+  // ──────────────────────────────────────────────────────────────
+  // 备用区：真机上发现新写法，就加进上面那个数组（**加完不用改别处**）。
+  // 匹配时 labelRegex() 会按长度自动重排，长的优先 —— 所以不用手工维护顺序。
+  // 唯一的规矩：别把「还要背多少」的写法加成正面标签（那是 REMAINING_LABELS 的事）。
+  //
+  // 例（确实见到再取消注释）：
+  //   "今日词数", "今日累计", "今日扫词",
+  // ──────────────────────────────────────────────────────────────
+
 
   /** 「新学 30 复习 107」这种挨着的算一组（字符距离上限） */
   const PAIR_WINDOW = 80;
@@ -271,6 +311,134 @@
     return null;
   }
 
+
+  /* ---------- 认不出时的自诊断（**不参与认数**，只解释「为什么没认出来」） ---------- */
+
+  /**
+   * 「像数字但不是词数」的噪声形态。
+   *
+   * ★ 这份清单只给**诊断**用（告诉她「这些数字我看到了，但没敢当成词数」），
+   *   绝不参与认数 —— 认数只认关键词表。宁可认不出，也不要认错。
+   */
+  const NOISE_PATTERNS = [
+    { name: "时间", re: /\d{1,2}\s*[:：]\s*\d{2}/ },
+    { name: "百分比", re: /\d+(?:\.\d+)?\s*[%％]/ },
+    { name: "等级", re: /(?:Lv|LV|lv)\s*\.?\s*\d+/ },
+    { name: "排名", re: /第\s*\d+\s*[名位]/ },
+    { name: "连续天数", re: /连续\s*\d+\s*天/ },
+    { name: "页码", re: /\d+\s*\/\s*\d+/ },
+    { name: "日期", re: /20\d{2}\s*[-/年]\s*\d{1,2}(?:\s*[-/月]\s*\d{1,2})?/ },
+  ];
+
+  /** 取数字附近的一小段原文（诊断用，最长 18 字） */
+  function noiseFreeContext(text, start, end) {
+    const before = text.slice(Math.max(0, start - 8), start);
+    const after = text.slice(end, Math.min(text.length, end + 8));
+    return (before + text.slice(start, end) + after).replace(/\s+/g, " ").trim().slice(0, 24);
+  }
+
+  /**
+   * 页面上「像数量」的数字（**已排除时间 / 百分比 / 等级 / 排名 / 页码 / 日期**）。
+   *
+   * ★ 只用于诊断输出，不会自动填进输入框 ——
+   *   看不出百词斩的真实 DOM 时，「猜一个数」很容易把「还需背 1 个」变成
+   *   「今天背了 1 个」，那比没认出来糟得多。
+   *
+   * @param {string} text 页面可见文字
+   * @param {number} [limit] 最多返回几个（默认 12）
+   * @returns {Array<{value: number, context: string}>}
+   */
+  function collectNumberCandidates(text, limit) {
+    const spans = [];
+    for (const p of NOISE_PATTERNS) {
+      const re = new RegExp(p.re.source, "g");
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const at = m[0].search(/\d/);
+        if (at < 0) continue;
+        // 整段匹配都算噪声覆盖（「12:30」里的 12 和 30 都被盖住）
+        spans.push({ start: m.index + at, end: m.index + m[0].length });
+        if (m[0].length === 0) re.lastIndex++;
+      }
+    }
+    const out = [];
+    const re = /\d{1,6}/g;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (out.length >= (limit || 12)) break;
+      const value = Number(m[0]);
+      const start = m.index;
+      const end = start + m[0].length;
+      if (!(value > 0 && value <= SANITY_MAX)) continue;
+      if (spans.some((s) => start < s.end && s.start < end)) continue;
+      out.push({ value: value, context: noiseFreeContext(text, start, end) });
+    }
+    return out;
+  }
+
+  /** 把候选列表拼成「137（今日学习 137 词）、15（需新学 15）」这样的一行 */
+  function describeCandidates(list) {
+    if (!list.length) return "没有";
+    return list.map((c) => c.value + "（" + c.context + "）").join("、");
+  }
+
+  /**
+   * 认不出来时**自己说清楚为什么**（控制台 + 浮层共用同一段文字）。
+   *
+   * @param {string} text 页面可见文字（与 parseCountsFromText 同一个入参）
+   * @returns {{ok: boolean, reason: string, lines: string[],
+   *            totals: Array, news: Array, reviews: Array,
+   *            remaining: Array, numbers: Array}}
+   */
+  function diagnoseText(text) {
+    const src = typeof text === "string" ? text : "";
+    const diag = {
+      ok: false, reason: "", lines: [],
+      totals: [], news: [], reviews: [], remaining: [], numbers: [],
+    };
+    const head = "[图鉴] ";
+
+    if (!src.trim()) {
+      diag.reason = "页面文字是空的（可能还没渲染完）";
+      diag.lines = [head + "没认出今天的词数：页面文字是空的（可能还没渲染完）"];
+      return diag;
+    }
+
+    const remaining = findLabelMatches(src, REMAINING_LABELS);
+    const totals = findLabelMatches(src, TOTAL_LABELS);
+    const news = findLabelMatches(src, NEW_LABELS);
+    const reviews = findLabelMatches(src, REVIEW_LABELS);
+    const ok = (c) => c.value > 0 && c.value <= SANITY_MAX && !isRemaining(c, remaining);
+
+    diag.totals = totals.filter(ok);
+    diag.news = news.filter(ok);
+    diag.reviews = reviews.filter(ok);
+    diag.remaining = remaining;
+    diag.numbers = collectNumberCandidates(src);
+    diag.ok = diag.totals.length > 0 || diag.news.length > 0 || diag.reviews.length > 0;
+    diag.reason = diag.ok ? "认出来了" : "没有命中任何可用的关键词";
+
+    const fmtHits = (list) => list.length
+      ? list.map((c) => c.label + " " + c.value).join("、")
+      : "0 个";
+    const tooBig = totals.concat(news, reviews).filter((c) => c.value > SANITY_MAX);
+
+    const lines = [
+      head + "没认出今天的词数（页面文字 " + src.length + " 字）",
+      "  · 总数类命中 " + diag.totals.length + " 个；新学 " + diag.news.length +
+        " 个；复习 " + diag.reviews.length + " 个",
+      "  · 剩余量标签 " + remaining.length + " 个（" + fmtHits(remaining) +
+        "）—— 这些是「还要背多少」，已排除",
+      "  · 超过防呆上限 " + SANITY_MAX + " 的 " + tooBig.length + " 个（累计总量 / 词书总量）",
+      "  · 页面上像数量的数字（已排除时间/百分比/等级/排名/页码/日期）：" +
+        describeCandidates(diag.numbers),
+      "  · 接下来：把上面这些原文截图给维护者（关键词表就在 plugin/bcz-dex.user.js 顶部）；" +
+        "现在也可以直接在浮层里手填今天的数",
+    ];
+    diag.lines = lines;
+    return diag;
+  }
+
   /* ---------- 接口兜底（页面自己请求回来的 JSON） ---------- */
 
   /**
@@ -410,6 +578,8 @@
   const API = {
     parseCountsFromText: parseCountsFromText,
     parseCountsFromPayload: parseCountsFromPayload,
+    diagnoseText: diagnoseText,
+    collectNumberCandidates: collectNumberCandidates,
     landingUrl: landingUrl,
     TOTAL_LABELS: TOTAL_LABELS,
     NEW_LABELS: NEW_LABELS,
@@ -470,6 +640,13 @@
   .bcz-open:hover{background:#c8623a;color:#fff}
   .bcz-open.off{background:#e9e0d0;color:#9a8d80;pointer-events:none}
   .bcz-tip{margin:7px 0 0;font-size:11px;color:#b3a693;line-height:1.5}
+  .bcz-diag-tip{margin:7px 0 0;font-size:11px;color:#c8623a;line-height:1.5}
+  .bcz-diag-tip button{border:0;background:none;padding:0;margin-left:2px;cursor:pointer;
+    color:#c8623a;text-decoration:underline;font:inherit}
+  .bcz-diag{margin:6px 0 0;max-height:160px;overflow:auto;padding:7px 8px;border-radius:8px;
+    background:#f6f1e7;border:1px solid #e3d8c6;color:#5b4f45;
+    font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+    white-space:pre-wrap;word-break:break-all}
   `;
 
   /** 认数结果的「可信度」：总数 > 新学+复习 > 半个口径 */
@@ -484,11 +661,13 @@
     detail: "",        // 来源细节（标签、键名、原文片段）
     manual: false,     // 她自己改过数
     quality: 0,
+    diagnosis: null,   // 最近一次「没认出来」的诊断（浮层里给她看）
     hidden: false,     // 整个藏起来了
   };
 
   let PANEL = null;
   let FAB = null;
+  let lastDiagText = "";   // 上一次写进控制台的诊断（同一段文字不重复刷屏）
 
   function pad(n) { return String(n).padStart(2, "0"); }
   function todayKey() {
@@ -528,6 +707,9 @@
       '<div class="bcz-row"><input id="bcz-count" type="number" inputmode="numeric" min="0" step="1" ' +
       'placeholder="0" autocomplete="off" aria-label="今天背了多少个词"><span>个</span></div>' +
       '<p class="bcz-src" id="bcz-src"></p>' +
+      '<p class="bcz-diag-tip" id="bcz-diag-tip" hidden>没认出来？' +
+      '<button type="button" data-act="diag">看诊断</button></p>' +
+      '<pre class="bcz-diag" id="bcz-diag" hidden></pre>' +
       '<a class="bcz-open" id="bcz-open" target="_blank" rel="noopener noreferrer">打开记数页</a>' +
       '<p class="bcz-tip">只把数带过去 —— 最后那一下由你点。</p>';
 
@@ -535,6 +717,17 @@
       PANEL.hidden = true;
       FAB.hidden = false;
     });
+    PANEL.querySelector('[data-act="diag"]').addEventListener("click", () => {
+      const pre = PANEL.querySelector("#bcz-diag");
+      const btn = PANEL.querySelector('[data-act="diag"]');
+      // ★ 用 textContent 写：页面文字可能带尖括号，拼 innerHTML 会当标签解析。
+      pre.textContent = state.diagnosis
+        ? state.diagnosis.lines.join("\n")
+        : "还没有诊断信息 —— 等页面变一下再点。";
+      pre.hidden = !pre.hidden;
+      btn.textContent = pre.hidden ? "看诊断" : "收起诊断";
+    });
+
     PANEL.querySelector('[data-act="hide"]').addEventListener("click", () => {
       state.hidden = true;
       PANEL.hidden = true;
@@ -582,6 +775,15 @@
       input.value = String(state.value);
     }
     src.innerHTML = sourceText();
+    // 没认出来时才露出「看诊断」—— 认出来了就别打扰她
+    const diagTip = PANEL.querySelector("#bcz-diag-tip");
+    if (diagTip) {
+      diagTip.hidden = !(state.source === "none" && state.diagnosis);
+      if (diagTip.hidden) {
+        const pre = PANEL.querySelector("#bcz-diag");
+        if (pre) pre.hidden = true;   // 认出来了 ⇒ 把摊开的诊断也收回去
+      }
+    }
 
     const n = Math.max(0, Math.floor(Number(input.value) || 0));
     if (n > 0) {
@@ -620,6 +822,8 @@
       ? result.label + "（" + result.snippet + "）"
       : (result.snippet || result.label);
     state.manual = false;
+    state.diagnosis = null;   // 认出来了 ⇒ 之前的「没认出来」诊断作废
+    lastDiagText = "";
     paint();
     return true;
   }
@@ -629,7 +833,16 @@
     if (!document.body) return;
     const text = document.body.innerText || "";
     const result = parseCountsFromText(text);
-    if (result) applyResult(result, "text");
+    if (result) { applyResult(result, "text"); return; }
+    // ★ 没认出来 ⇒ **当场说清楚为什么**（控制台一份、浮层里一份）。
+    //   没有这段的话，她只能看到「没认出来」四个字，截图给我也读不出线索。
+    state.diagnosis = diagnoseText(text);
+    const report = state.diagnosis.lines.join("\n");
+    if (report !== lastDiagText) {
+      lastDiagText = report;
+      try { console.log(report); } catch (e) { /* 控制台被禁就算了 */ }
+    }
+    if (!state.manual) paint();
   }
 
   /** 页面自己请求回来的 JSON —— 只读，不发任何请求 */
