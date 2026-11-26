@@ -1669,7 +1669,10 @@ class PomodoroIngestBehaviorTest(unittest.TestCase):
 
     def test_a_rejected_post_raises(self):
         """服务端拒收（队列满了）⇒ postIngest 要抛，调用方才知道要排队。"""
-        self.assertEqual(self.obs.get("postError"), "队列满了", "服务端拒收时要把错误抛出来")
+        # ★ 文案现在会带上「哪一类失败 + HTTP 状态」（方便她截图），
+        #   但服务端原话必须还在 —— 所以断言「包含」而不是「等于」。
+        self.assertIn("队列满了", self.obs.get("postError") or "",
+                      "服务端拒收时要把错误抛出来")
 
     # ---------------- 点同步 ----------------
 
@@ -2173,7 +2176,10 @@ class WordsIngestBehaviorTest(unittest.TestCase):
 
     def test_a_rejected_post_raises(self):
         """服务端拒收（队列满了）⇒ postIngest 要抛，调用方才知道要排队。"""
-        self.assertEqual(self.obs.get("postError"), "队列满了", "服务端拒收时要把错误抛出来")
+        # ★ 文案现在会带上「哪一类失败 + HTTP 状态」（方便她截图），
+        #   但服务端原话必须还在 —— 所以断言「包含」而不是「等于」。
+        self.assertIn("队列满了", self.obs.get("postError") or "",
+                      "服务端拒收时要把错误抛出来")
 
     # ---------------- 点「交上去」 ----------------
 
@@ -3633,7 +3639,10 @@ class KoreaderIngestBehaviorTest(unittest.TestCase):
 
     def test_a_rejected_post_raises(self):
         """服务端拒收（队列满了）⇒ postIngest 要抛，调用方才知道要排队。"""
-        self.assertEqual(self.obs.get("postError"), "队列满了", "服务端拒收时要把错误抛出来")
+        # ★ 文案现在会带上「哪一类失败 + HTTP 状态」（方便她截图），
+        #   但服务端原话必须还在 —— 所以断言「包含」而不是「等于」。
+        self.assertIn("队列满了", self.obs.get("postError") or "",
+                      "服务端拒收时要把错误抛出来")
 
     # ---------------- 点「交上去」 ----------------
 

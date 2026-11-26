@@ -803,6 +803,7 @@ async function postIngest(report) {
   }
   const ctrl = new AbortController();
   const timer = setTimeout(function () { ctrl.abort(); }, INGEST_TIMEOUT_MS);
+  const startedAt = Date.now();
   let resp = null;
   let text = '';
   try {
@@ -817,24 +818,116 @@ async function postIngest(report) {
     //   postIngest 永不 settle ⇒ 按钮被永久卡住（INGESTING 清不掉）。
     text = await resp.text();
   } catch (err) {
-    // ★ 超时（abort）⇒ 说人话，别让英文的 AbortError 出现在她眼前
-    if (err && err.name === 'AbortError') {
-      throw new Error('等了 ' + Math.round(INGEST_TIMEOUT_MS / 1000) + ' 秒还没交上去');
+    // ★ 超时 / 连不上 都说人话：英文的 AbortError、Failed to fetch
+    //   出现在她眼前等于没说 —— 而且这两种的处置完全不同（等一会儿 vs 查网络）。
+    const aborted = !!(err && err.name === 'AbortError');
+    const e = new Error(aborted
+      ? '等了 ' + Math.round(INGEST_TIMEOUT_MS / 1000) + ' 秒还没交上去'
+      : '连不上接收端（没网 / 被拦 / DNS）');
+    e.kind = aborted ? 'timeout' : 'network';
+    e.elapsedMs = Date.now() - startedAt;
+    // ★ 诊断钩子是**可选**的（node 探针里没有它）⇒ 用 typeof 守卫，
+    //   不许直接调用（那会 ReferenceError，整套客户端测试直接挂）。
+    if (typeof diagLine === 'function') {
+      diagLine('失败', 'kind=' + e.kind + ' 用时=' + e.elapsedMs + 'ms 原文=' +
+        ((err && err.message) ? err.message : ''));
     }
-    throw err;
+    throw e;
   } finally {
     clearTimeout(timer);
   }
   let data = null;
   try { data = JSON.parse(text); } catch (e) { data = null; }
   if (!resp.ok || !data || data.ok !== true) {
-    const err = new Error((data && data.error) ? data.error : ('HTTP ' + resp.status));
+    // ★ 失败要分「永久」与「暂时」：
+    //   - 4xx（429 除外）⇒ 服务端说这份报告**本身**有问题 ⇒ 再试一万次也一样；
+    //   - 网络抽风 / 5xx / 429 ⇒ 重试有用。
+    //   分不出来的话，调用方只能把每一条都当成「下次还能成」⇒ 一条毒丸能堵死整条队列。
+    //
+    // ★ 文案也在这里就地分好：她截图给我时，一句「HTTP 500」分不出是
+    //   「凭证过期」「服务端挂了」还是「这份报告被拒」。
+    const cls = (resp.status === 401 || resp.status === 403) ? '凭证不对'
+      : (resp.status === 429) ? '服务端正忙'
+        : (resp.status >= 500) ? '服务端出错'
+          : '服务端拒收';
+    const detail = (data && data.error) ? String(data.error) : '';
+    const msg = cls + (detail && detail.indexOf(cls) < 0 ? '：' + detail : '') +
+      '（HTTP ' + resp.status + '）';
+    const err = new Error(msg);
     err.status = resp.status;
     err.permanent = (resp.status >= 400 && resp.status < 500 && resp.status !== 429);
+    // ★ 机器可读的分类（auth / busy / client / server）—— 给以后加别的调用方用。
+    err.kind = (resp.status === 401 || resp.status === 403) ? 'auth'
+      : (resp.status === 429 ? 'busy'
+        : (resp.status >= 400 && resp.status < 500 ? 'client' : 'server'));
+    err.elapsedMs = Date.now() - startedAt;
+    err.raw = text ? text.slice(0, 500) : '';
+    if (typeof diagLine === 'function') {
+      diagLine('失败', 'kind=' + err.kind + ' status=' + resp.status +
+        ' 用时=' + err.elapsedMs + 'ms');
+      if (err.raw) diagLine('响应体', err.raw);
+    }
     throw err;
+  }
+  // ★ 成功也把服务端说的东西带回去（id / 收到时刻 / 用时 / 原文）——
+  //   「已记录」三个字不够，她截图时得能对上队列里是哪一条。
+  data.status = resp.status;
+  data.elapsedMs = Date.now() - startedAt;
+  data.raw = text ? text.slice(0, 500) : '';
+  const rid = String(data.id || '');
+  const short = rid.length > 8 ? rid.slice(0, 8) : rid;
+  let when = '';
+  try {
+    const d = new Date(data.receivedAt || Date.now());
+    if (!isNaN(d.getTime())) {
+      when = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+  } catch (e) { when = ''; }
+  data.receipt = '#' + (short || '-') + (when ? ' · ' + when : '');
+  if (typeof diagLine === 'function') {
+    diagLine('提交', JSON.stringify(report));
+    diagLine('成功', 'status=' + data.status + ' id=' + (data.id || '-') +
+      ' 用时=' + data.elapsedMs + 'ms');
+    if (data.raw) diagLine('响应体', data.raw);
   }
   return data;
 }
+
+/**
+ * 诊断模式开了吗？（`?diag=1` 或 `#diag`）
+ *
+ * ★ 为什么不直接在页面上挂一个开关：三个子页的 DOM 各不相同，
+ *   多一个按钮就多一处要同步维护；URL 参数不占地方，她截图时也顺手。
+ */
+function diagOn() {
+  try {
+    if (typeof location === 'undefined' || !location) return false;
+    return /[?&]diag=1(?:&|$)/.test(location.search || '') || location.hash === '#diag';
+  } catch (e) { return false; }
+}
+
+/**
+ * 诊断模式才写：把请求 / 响应原文摊在页面底下（最多留 12 行）。
+ * 手机上点一次「交上去」、截一张图，就能看到全链路。
+ */
+function diagLine(label, text) {
+  if (!diagOn() || typeof document === 'undefined' || !document) return;
+  let box = document.getElementById('diagBox');
+  if (!box) {
+    box = document.createElement('pre');
+    box.id = 'diagBox';
+    box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:40vh;' +
+      'overflow:auto;margin:0;padding:8px 10px;background:rgba(20,16,12,.92);' +
+      'color:#f4e8d0;font:12px/1.5 ui-monospace,monospace;' +
+      'white-space:pre-wrap;word-break:break-all;z-index:9999';
+    (document.body || document.documentElement).appendChild(box);
+  }
+  const lines = box.textContent ? box.textContent.split('\n') : [];
+  lines.push('[' + label + '] ' + text);
+  box.textContent = lines.slice(-12).join('\n');
+  box.scrollTop = box.scrollHeight;
+}
+
 
 /** 免登录通道现在能不能用？（配置在、开着、有地址） */
 function ingestAvailable() {
@@ -991,12 +1084,12 @@ function doSync() {
   }
   const report = buildReport();
   INGESTING = true;
-  postIngest(report).then(function () {
+  postIngest(report).then(function (data) {
     S().lastSyncAt = Date.now();
     S().syncedDays = Object.keys(days);
     Store.write();
     renderSync();
-    toast('已记录 ' + Object.keys(days).length + ' 天', 3000);
+    toast('已记录 ' + Object.keys(days).length + ' 天 · ' + data.receipt, 4200);
   }).catch(function (err) {
     // ★ 存不进去的时候**不许说「已存着」** —— 那份报告是真的没了，
     //   她却会以为下次打开就会补上 ⇒ 只能请她走老办法。
@@ -1183,7 +1276,7 @@ function registerSW() {
   // ★ 版本号：**改了 sw.js 就改这个数** ——
   //   SW 脚本本身走 HTTP 缓存 ⇒ 不换 URL 的话浏览器可能一直用旧的那份
   //   （缓存名是 pomodoro-shell-v2，里面的 app.js?v=1 也要跟 index.html 一致）。
-  navigator.serviceWorker.register('sw.js?v=2').catch(() => { /* 装不上也不影响用 */ });
+  navigator.serviceWorker.register('sw.js?v=3').catch(() => { /* 装不上也不影响用 */ });
 }
 
 /* ---------- 启动 ---------- */
