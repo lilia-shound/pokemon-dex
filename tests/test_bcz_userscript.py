@@ -29,7 +29,7 @@ from tests import browser_path
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugin" / "bcz-dex.user.js"
 RUNNER = ROOT / "tests" / "bcz_userscript_runner.js"
-CHROME = browser_path.chromium_path()   # 别写死版本号 —— 沙箱刷新会换 Playwright 版本
+CHROME = browser_path.chromium_or_none()   # ★ 找不到就空字符串 —— 别让整个模块导入失败   # 别写死版本号 —— 沙箱刷新会换 Playwright 版本
 
 LANDING = "https://lilia-shound.github.io/pokemon-dex/words/"
 
@@ -338,7 +338,7 @@ class BczUserscriptBrowserTest(unittest.TestCase):
     def setUpClass(cls):
         if not HAVE_PLAYWRIGHT:
             raise unittest.SkipTest("没装 playwright，跳过油猴脚本的浏览器测试")
-        if not (shutil.which("chromium") or pathlib.Path(CHROME).exists()):
+        if not CHROME or not (shutil.which("chromium") or pathlib.Path(CHROME).exists()):
             raise unittest.SkipTest("找不到 chromium，跳过油猴脚本的浏览器测试")
         cls.source = SCRIPT.read_text(encoding="utf-8")
         cls._pw = sync_playwright().start()

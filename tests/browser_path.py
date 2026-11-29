@@ -18,6 +18,7 @@ from __future__ import annotations
 import glob
 import os
 import re
+import shutil
 
 # 系统里可能装的浏览器（Playwright 缓存没有时的兜底）
 SYSTEM_CANDIDATES = [
@@ -82,3 +83,20 @@ try:
     CHROME = chromium_path()
 except Exception:  # pragma: no cover - 这台机器没装浏览器时不该让整个测试文件导入失败
     CHROME = ""
+
+
+def chromium_or_none() -> str:
+    """找不到就返回**空字符串**（**不抛**）。
+
+    ★ 为什么要有它：测试文件常在**模块级**取 CHROME
+      （`CHROME = browser_path.chromium_path()`）—— 而 `chromium_path()`
+      找不到浏览器时是**抛错**的 ⇒ 整个测试文件**导入失败**
+      ⇒ unittest 记成 error，而不是「浏览器测试 skip」。
+      ⇒ 没装浏览器的机器上，这套测试应该是「跳过浏览器那几条」，不是「整套炸掉」。
+
+    ★ 找不到时也会退到 PATH 上的 chromium / google-chrome。
+    """
+    try:
+        return chromium_path()
+    except Exception:  # pragma: no cover - 这台机器没装浏览器
+        return (shutil.which("chromium") or shutil.which("google-chrome") or "")

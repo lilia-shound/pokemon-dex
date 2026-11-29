@@ -45,7 +45,7 @@ APP_JS = ROOT / "site" / "koreader" / "app.js"
 INDEX_HTML = ROOT / "site" / "koreader" / "index.html"
 STYLE_CSS = ROOT / "site" / "koreader" / "style.css"
 SPEC_JS = ROOT / "tests" / "koreader_landing_spec.js"
-CHROME = browser_path.chromium_path()   # 别写死版本号 —— 沙箱刷新会换 Playwright 版本
+CHROME = browser_path.chromium_or_none()   # ★ 找不到就空字符串 —— 别让整个模块导入失败   # 别写死版本号 —— 沙箱刷新会换 Playwright 版本
 
 # 干净的那条线（fixture 的第一行）—— 页面上就是它
 CLEAN_WIRE = "2026-11-21:25,2026-11-20:50"
@@ -288,7 +288,7 @@ class KoreaderLandingBrowserTest(unittest.TestCase):
     def setUpClass(cls):
         if not HAVE_PLAYWRIGHT:
             raise unittest.SkipTest("没装 playwright，跳过落地页的浏览器测试")
-        if not (shutil.which("chromium") or pathlib.Path(CHROME).exists()):
+        if not CHROME or not (shutil.which("chromium") or pathlib.Path(CHROME).exists()):
             raise unittest.SkipTest("找不到 chromium，跳过落地页的浏览器测试")
         cls.httpd = _make_server(ROOT / "site")
         cls.origin = "http://127.0.0.1:%d" % cls.httpd.server_address[1]

@@ -40,7 +40,7 @@ STATE_JSON = ROOT / "data" / "dex.json"
 APP_JS = ROOT / "site" / "app.js"
 INDEX_HTML = ROOT / "site" / "index.html"
 STYLE_CSS = ROOT / "site" / "style.css"
-CHROME = browser_path.chromium_path()   # 别写死版本号 —— 沙箱刷新会换 Playwright 版本
+CHROME = browser_path.chromium_or_none()   # ★ 找不到就空字符串 —— 别让整个模块导入失败   # 别写死版本号 —— 沙箱刷新会换 Playwright 版本
 
 try:  # playwright 可能没装 —— 不能让整套测试挂掉
     from playwright.sync_api import sync_playwright
@@ -186,7 +186,7 @@ class DexPageCreditTest(unittest.TestCase):
     def setUpClass(cls):
         if not HAVE_PLAYWRIGHT:
             raise unittest.SkipTest("没装 playwright，跳过图鉴页的浏览器测试")
-        if not (shutil.which("chromium") or pathlib.Path(CHROME).exists()):
+        if not CHROME or not (shutil.which("chromium") or pathlib.Path(CHROME).exists()):
             raise unittest.SkipTest("找不到 chromium，跳过图鉴页的浏览器测试")
         cls.httpd = _make_server(ROOT / "site")
         cls.origin = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
