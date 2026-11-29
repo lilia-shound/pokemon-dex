@@ -526,7 +526,10 @@
     data.elapsedMs = Date.now() - startedAt;
     data.raw = text ? text.slice(0, 500) : '';
     const rid = String(data.id || '');
-    const short = rid.length > 8 ? rid.slice(0, 8) : rid;
+    // ★ worker 的 id 形状是 `q:<毫秒>-<6 位随机>` ⇒ **要显示的是最后那段随机码**
+    //   （前面那段是时间戳 ⇒ 两条挨着的记录会显示成一样，对不上队列里那一条）。
+    const tail = rid.lastIndexOf(':') >= 0 ? rid.slice(rid.lastIndexOf(':') + 1) : rid;
+  const short = tail.length > 8 ? tail.slice(0, 8) : tail;
     let when = '';
     try {
       const d = new Date(data.receivedAt || Date.now());

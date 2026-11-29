@@ -875,7 +875,10 @@ async function postIngest(report) {
   data.elapsedMs = Date.now() - startedAt;
   data.raw = text ? text.slice(0, 500) : '';
   const rid = String(data.id || '');
-  const short = rid.length > 8 ? rid.slice(0, 8) : rid;
+  // ★ worker 的 id 形状是 `q:<毫秒>-<6 位随机>` ⇒ **要显示的是最后那段随机码**
+  //   （前面那段是时间戳 ⇒ 两条挨着的记录会显示成一样，对不上队列里那一条）。
+  const tail = rid.lastIndexOf(':') >= 0 ? rid.slice(rid.lastIndexOf(':') + 1) : rid;
+  const short = tail.length > 8 ? tail.slice(0, 8) : tail;
   let when = '';
   try {
     const d = new Date(data.receivedAt || Date.now());
@@ -1275,7 +1278,7 @@ function registerSW() {
   if (location.protocol === 'file:') return;   // file:// 下没有 SW
   // ★ 版本号：**改了 sw.js 就改这个数** ——
   //   SW 脚本本身走 HTTP 缓存 ⇒ 不换 URL 的话浏览器可能一直用旧的那份
-  //   （缓存名是 pomodoro-shell-v2，里面的 app.js?v=1 也要跟 index.html 一致）。
+  //   （缓存名是 pomodoro-shell-v3，里面的 app.js?v=2 也要跟 index.html 一致）。
   navigator.serviceWorker.register('sw.js?v=3').catch(() => { /* 装不上也不影响用 */ });
 }
 
