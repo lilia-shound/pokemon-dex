@@ -21,6 +21,38 @@
   const ISSUE_NEW = 'https://github.com/' + REPO + '/issues/new';
   /** 拉不到 sources.json 时的兜底口径（与服务端注册表一致：100 个词 = 1 个额度） */
   const DEFAULT_PER = 100;
+
+  /**
+   * 「1 组 = 10 个单词」（百词斩按组排词）。
+   *
+   * ★ 记数页的口径是「个词」，百词斩的口径是「组」——
+   *   她要是照着百词斩的「复习 12 组」手填「12」，就会**少记 10 倍**
+   *   （看着像 1 个额度，其实够 2 个）。所以输入框接受「12组」，自动换算。
+   */
+  const GROUP_WORDS = 10;
+
+  /**
+   * 把输入框里的东西解析成「个词」。
+   *
+   * - 「12」⇒ 12 个词（老行为）
+   * - 「12组」「12 组」「12组」⇒ 12 × 10 = 120 个词
+   * - 认不出 ⇒ 0（当没填）
+   *
+   * @param {string|number} raw
+   * @returns {number} 个词（整数，>= 0）
+   */
+  function parseWordCount(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return 0;
+    // 「12组」/「12 组」/「12组（120词）」
+    const g = /^(\d+(?:\.\d+)?)\s*组/.exec(s);
+    if (g) {
+      const n = Number(g[1]) * GROUP_WORDS;
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    }
+    const v = Number(s);
+    return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  }
   /** 单日上限（个）—— 服务端 credit_for_day 会先夹到它再折算 */
   const DEFAULT_MAX_PER_DAY = 500;
   /** 攒够几个额度掉 1 只（兜底值；注册表里有 perAward） */
@@ -728,6 +760,7 @@
     buildReport, buildIssueTitle, buildIssueUrl,
     lastDays, todayKey, shortLabel, weekdayOf, isStandalone,
     DEFAULT_PER, DEFAULT_MAX_PER_DAY, SOURCE_ID, ISSUE_NEW, REPO,
+    parseWordCount, GROUP_WORDS,
     WINDOW_DAYS, MAX_REPORT_DAYS, REGISTRY_PATH,
     /* 免登录投递通道 —— 一并挂出来，node 探针要能真跑这几段 */
     PENDING_KEY, INGEST_TIMEOUT_MS,
@@ -1120,8 +1153,7 @@
       return;
     }
     const input = $('#countInput');
-    const v = Number(input.value);
-    const n = Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+    const n = parseWordCount(input.value);
     if (n > 0) state.days[state.selected] = n;
     else delete state.days[state.selected];
     state.days = trimDays(state.days);
@@ -1143,8 +1175,8 @@
    */
   function bump(delta) {
     const input = $('#countInput');
-    const shown = Number(input ? input.value : 0);
-    const base = Number.isFinite(shown) && shown > 0 ? Math.floor(shown) : (state.days[state.selected] || 0);
+    const base = parseWordCount(input ? input.value : 0) ||
+      (state.days[state.selected] || 0);
     const next = delta === 0 ? 0 : Math.max(0, base + delta);
     if (next > 0) state.days[state.selected] = next;
     else delete state.days[state.selected];

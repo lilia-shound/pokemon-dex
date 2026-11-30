@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         百词斩 · 训练家图鉴
 // @namespace    https://lilia-shound.github.io/pokemon-dex/
-// @version      1.0.0
+// @version      1.1.0
 // @description  在百词斩网页版读出「今天背了多少词」，一键带进训练家图鉴的记数页（只带数，不代提交）
 // @author       Mavis
 // @match        https://baicizhan.com/*
@@ -21,6 +21,10 @@
    —— **只带数，绝不自动提交**：最后那一下由她点（抽卡权只在服务端）。
    —— **不读也不发任何 Cookie / 凭证**：只读页面上的文字与页面自己请求回来的 JSON。
    —— 口径：今天背的词数 = **新学 + 复习**（百词斩首页/学习日历展示的就是这个口径）。
+   —— ★ 百词斩按「**组**」说话（真机文案：「复习 0/109 组」），**1 组 = 10 个单词**
+   ——   ⇒ 认到组会换算成词（浮层里会写「12 组 × 10 = 120 个词」给你核对）。
+   ——   「X/Y 组」这种进度形式只取**斜杠前**那个数（今天已完成的那部分），
+   ——   斜杠后的是待背的总量，**不算今天的成果**。
    —— ⚠️ 百词斩 App 左上角的「需新学 15 / 需复习 1」是**剩余量**，
       不是今天的成果 ⇒ 脚本把它们当**排除项**，绝不会把「还要背多少」
       当成「今天背了多少」。
@@ -44,6 +48,24 @@
    * 超了就当**没认出来**（宁可让她手填，也不填一个错的数）。
    */
   const SANITY_MAX = 2000;
+
+  /**
+   * 「**组**」= 10 个单词（百词斩按组排词）。
+   *
+   * ★ 这是**最容易记错 10 倍**的地方：百词斩的界面按「组」说话
+   *   （真机文案：「复习 0/109 组」），而我们的口径是「个词」
+   *   （注册表 words.per = 100 个 = 1 个额度）⇒ 认到组必须换算成词。
+   *   少记 10 倍的后果很隐蔽：她明明背够了，却一直显示「1 / 2 个额度」。
+   */
+  const GROUP_WORDS = 10;
+
+  /** 单位 → 换算成「个词」的系数（没有单位就按 1 算，浮层上会说清楚） */
+  const UNIT_FACTORS = {
+    "组": GROUP_WORDS,
+    "单词": 1,
+    "词": 1,
+    "个": 1,
+  };
 
   /**
    * 关键词清单 —— **总数**类（数字本身就是「今天背了多少」）。
@@ -140,10 +162,29 @@
   }
 
   /**
+   * 数字后面的单位（没有就是空串）。
+   *
+   * ★ 「12/109 组」这种进度形式：单位在**斜杠那一段的末尾**，不在数字紧后面。
+   *   百词斩的「复习 0/109 组」就是这么写的 ⇒ 单位探测要能跨过斜杠。
+   *
+   * @param {string} text
+   * @param {number} numEnd 数字结束的位置
+   * @returns {string} 单位（组/单词/词/个），认不出就是空串
+   */
+  function unitAfter(text, numEnd) {
+    const tail = text.slice(numEnd, numEnd + 24);
+    const slash = /^\s*\/\s*\d{1,6}\s*(单词|组|词|个)/.exec(tail);
+    if (slash) return slash[1];
+    const direct = /^\s*(单词|组|词|个)/.exec(tail);
+    return direct ? direct[1] : "";
+  }
+
+  /**
    * 在一段文字里找出所有「标签 + 数字」。
    * @param {string} text
    * @param {string[]} labels 关键词清单
-   * @returns {Array<{label: string, value: number, start: number, numStart: number, numEnd: number}>}
+   * @returns {Array<{label: string, value: number, unit: string, factor: number,
+   *                  start: number, numStart: number, numEnd: number}>}
    */
   function findLabelMatches(text, labels) {
     const re = labelRegex(labels);
@@ -154,12 +195,17 @@
       const gap = m[2] || "";
       const digits = m[3];
       const numStart = m.index + label.length + gap.length;
+      const numEnd = numStart + digits.length;
+      const unit = unitAfter(text, numEnd);
       out.push({
         label: label,
         value: Number(digits),
+        unit: unit,
+        // ★ 组要换算成词（1 组 = 10 个词）；其余单位 1:1；没单位按 1 算。
+        factor: unit ? (UNIT_FACTORS[unit] || 1) : 1,
         start: m.index,
         numStart: numStart,
-        numEnd: numStart + digits.length,
+        numEnd: numEnd,
       });
     }
     return out;
@@ -265,12 +311,17 @@
     const news = findLabelMatches(text, NEW_LABELS).filter((c) => !isRemaining(c, remaining));
     const revs = findLabelMatches(text, REVIEW_LABELS).filter((c) => !isRemaining(c, remaining));
 
-    const sane = (list) => list.filter((c) => c.value > 0 && c.value <= SANITY_MAX);
+    // ★ 一律换算成「个词」之后再判断合理性：组要先 ×10。
+    //   防呆上限（2000 词）卡的是**词数**，不是组数。
+    const words = (c) => c.value * c.factor;
+    const sane = (list) => list.filter((c) => words(c) > 0 && words(c) <= SANITY_MAX);
 
     if (sane(totals).length) {
       const best = pickBest(sane(totals), text);
       return {
-        value: best.value,
+        value: words(best),
+        raw: best.value,
+        unit: best.unit,
         kind: "total",
         label: best.label,
         snippet: snippetAround(text, best),
@@ -279,10 +330,13 @@
 
     const pair = findPair(sane(news), sane(revs), text);
     if (pair) {
-      const value = pair.neu.value + pair.rev.value;
+      const value = words(pair.neu) + words(pair.rev);
       if (value > 0 && value <= SANITY_MAX) {
         return {
           value: value,
+          raw: pair.neu.value + pair.rev.value,
+          // 两个数单位一致才报单位（不一致时别把两个数相加说成「N 组」）
+          unit: (pair.neu.unit === pair.rev.unit) ? pair.neu.unit : "",
           kind: "sum",
           label: pair.neu.label + " + " + pair.rev.label,
           snippet: snippetAcross(text, pair.neu, pair.rev),
@@ -293,7 +347,9 @@
     if (sane(news).length) {
       const best = pickBest(sane(news), text);
       return {
-        value: best.value,
+        value: words(best),
+        raw: best.value,
+        unit: best.unit,
         kind: "partial",
         label: best.label,
         snippet: snippetAround(text, best),
@@ -302,7 +358,9 @@
     if (sane(revs).length) {
       const best = pickBest(sane(revs), text);
       return {
-        value: best.value,
+        value: words(best),
+        raw: best.value,
+        unit: best.unit,
         kind: "partial",
         label: best.label,
         snippet: snippetAround(text, best),
@@ -419,7 +477,7 @@
     diag.reason = diag.ok ? "认出来了" : "没有命中任何可用的关键词";
 
     const fmtHits = (list) => list.length
-      ? list.map((c) => c.label + " " + c.value).join("、")
+      ? list.map((c) => c.label + " " + c.value + (c.unit ? " " + c.unit : "")).join("、")
       : "0 个";
     const tooBig = totals.concat(news, reviews).filter((c) => c.value > SANITY_MAX);
 
@@ -821,6 +879,10 @@
     state.detail = result.kind === "partial"
       ? result.label + "（" + result.snippet + "）"
       : (result.snippet || result.label);
+    // ★ 组 → 词的换算要**明说**（她一眼能核对「12 组 = 120 个词」）
+    if (result.unit === "组" && result.raw) {
+      state.detail += " → " + result.raw + " 组 × " + GROUP_WORDS + " = " + result.value + " 个词";
+    }
     state.manual = false;
     state.diagnosis = null;   // 认出来了 ⇒ 之前的「没认出来」诊断作废
     lastDiagText = "";

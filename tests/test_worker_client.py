@@ -1391,6 +1391,18 @@ async function main() {
   ]);
   obs.hangingBody = hangResult;
 
+  /* ---- ★ 「组」换算：1 组 = 10 个单词（百词斩按组说话，记数页按词记账） ---- */
+  obs.wordCount = {
+    plain: api.parseWordCount('137'),
+    groups: api.parseWordCount('12组'),
+    groupsSpaced: api.parseWordCount('12 组'),
+    groupsMixed: api.parseWordCount('12组（120词）'),
+    empty: api.parseWordCount(''),
+    junk: api.parseWordCount('abc'),
+    groupWords: api.GROUP_WORDS,
+  };
+
+
   process.stdout.write(JSON.stringify(obs));
 }
 
@@ -1885,6 +1897,27 @@ class WordsIngestBehaviorTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.obs = run_probe(WORDS_JS, WORDS_NODE_PROBE)
+
+    # ---------------- 「组」的换算 ----------------
+
+    def test_a_group_of_ten_words_is_read_as_ten_words(self):
+        """★ 百词斩按「组」说话（1 组 = 10 个单词），记数页按「词」记账。
+
+        她要是照着百词斩的「复习 12 组」手填「12」，就会**少记 10 倍**：
+        明明够 2 个额度，页面却显示 1 个。所以输入框要认「组」并换算。
+        """
+        wc = self.obs.get("wordCount") or {}
+        self.assertEqual(wc.get("groupWords"), 10, "1 组必须是 10 个词")
+        self.assertEqual(wc.get("groups"), 120, "「12组」要换算成 120 个词")
+        self.assertEqual(wc.get("groupsSpaced"), 120, "「12 组」也要换算")
+        self.assertEqual(wc.get("groupsMixed"), 120, "「12组（120词）」要换算")
+
+    def test_a_plain_number_stays_a_plain_number(self):
+        """没写「组」就还是老行为（12 个词就是 12 个词）。"""
+        wc = self.obs.get("wordCount") or {}
+        self.assertEqual(wc.get("plain"), 137)
+        self.assertEqual(wc.get("empty"), 0)
+        self.assertEqual(wc.get("junk"), 0, "认不出来就是 0（不许瞎猜）")
 
     # ---------------- 队列 ----------------
 

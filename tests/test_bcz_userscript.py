@@ -209,10 +209,17 @@ class BczParseTest(unittest.TestCase):
 
     def test_the_metadata_block_has_the_usual_fields(self):
         """头部元信息要齐（版本号 / @match / @updateURL / @downloadURL）。"""
-        for needle in ("// ==UserScript==", "// @version      1.0.0",
+        for needle in ("// ==UserScript==",
                        "// @match        https://www.baicizhan.com/*",
                        "// @updateURL", "// @downloadURL", "// @grant        none"):
             self.assertIn(needle, self.source, "头部少了：%s" % needle)
+        # 版本号只查**形状**不查具体数字：改了脚本要 bump 版本号（油猴靠它自动更新），
+        # 但 bump 不该逼着这条测试跟着改数字。
+        m = re.search(r"// @version\s+(\d+\.\d+\.\d+)", self.source)
+        self.assertIsNotNone(m, "头部少了版本号")
+        self.assertGreaterEqual(
+            tuple(int(x) for x in m.group(1).split(".")), (1, 0, 0),
+            "版本号不能往回退")
         self.assertIn("https://lilia-shound.github.io/pokemon-dex/bcz-dex.user.js", self.source)
 
     def test_the_script_touches_no_credentials(self):
@@ -244,6 +251,87 @@ class BczParseTest(unittest.TestCase):
         """**绝不自动提交** —— 脚本里不许有提交/发请求的动作。"""
         for banned in ("method=\"post\"", "method='post'", ".submit(", "form.submit"):
             self.assertNotIn(banned, self.source.lower(), "脚本里有自动提交的动作：%s" % banned)
+
+
+class BczGroupUnitTest(unittest.TestCase):
+    """★ 百词斩按「**组**」说话（1 组 = 10 个单词），我们的口径是「个词」。
+
+    真机文案（2026-11-30 姜来给的截图）：首页卡片上写着「复习 0/109 组」。
+
+    ⇒ 少记 10 倍的后果很隐蔽：她明明背够了，页面却一直显示「1 / 2 个额度」。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = RUNNER
+
+    def run_cases(self, cases):
+        proc = subprocess.run(
+            ["node", str(self.runner)],
+            input=json.dumps({"cases": cases}),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, "跑测器挂了：%s" % proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertNotIn("error", payload, str(payload))
+        return payload["results"]
+
+    def parse_text(self, text: str):
+        return self.run_cases([{"op": "text", "text": text}])[0]
+
+    def test_a_group_is_converted_into_ten_words(self):
+        """「今日新学 12 组」⇒ 120 个词。"""
+        r = self.parse_text("今日新学 12 组")
+        self.assertIsNotNone(r, "「今日新学 12 组」没认出来")
+        self.assertEqual(r["value"], 120)
+        self.assertEqual(r["raw"], 12)
+        self.assertEqual(r["unit"], "组")
+
+    def test_the_progress_form_uses_the_number_before_the_slash(self):
+        """「复习 12/109 组」⇒ 120 个词（斜杠后是待背总量，不算今天的成果）。"""
+        r = self.parse_text("复习 12/109 组")
+        self.assertIsNotNone(r, "「复习 12/109 组」没认出来")
+        self.assertEqual(r["value"], 120, "必须是 12 组 × 10 = 120 个词")
+        self.assertEqual(r["raw"], 12, "只认斜杠前那个数（今天已完成的）")
+
+    def test_zero_groups_gives_nothing(self):
+        """「复习 0/109 组」⇒ 今天还没复习 ⇒ 不产出数字（0 组 = 0 个词）。"""
+        r = self.parse_text("复习 0/109 组")
+        self.assertIsNone(r, "0 组不该当成成果：%r" % (r,))
+
+    def test_new_and_review_groups_are_added_up(self):
+        """「新学 3 组 复习 5 组」⇒ 80 个词。"""
+        r = self.parse_text("新学 3 组 复习 5 组")
+        self.assertIsNotNone(r, "「新学 3 组 复习 5 组」没认出来")
+        self.assertEqual(r["value"], 80)
+        self.assertEqual(r["kind"], "sum")
+
+    def test_the_remaining_groups_are_still_excluded(self):
+        """「需复习 15 组」⇒ 剩余量，不产出数字。"""
+        self.assertIsNone(self.parse_text("需复习 15 组"))
+
+    def test_the_real_home_screen_text_gives_nothing(self):
+        """★ 真机首页那段文字 ⇒ 不产出数字。
+
+        「0天 / 31879 / 6204/6204词 / 新学已完成 / 复习 0/109 组」
+        —— 打卡天数、累计数、词书总量、待复习总量，**一个都不是今天的成果**。
+        """
+        text = ("0天 31879 六级大全 6204/6204词 新学已完成 复习 0/109 组")
+        self.assertIsNone(self.parse_text(text), "真机首页文案被认成了今天的词数")
+
+    def test_a_word_unit_stays_unchanged(self):
+        """「今日学习 137 词」⇒ 137（老行为不变）。"""
+        r = self.parse_text("今日学习 137 词")
+        self.assertIsNotNone(r)
+        self.assertEqual(r["value"], 137)
+        self.assertEqual(r["unit"], "词")
+
+    def test_the_diagnosis_mentions_the_unit(self):
+        """诊断里也要看得到单位（「复习 12（组）」），方便她核对。"""
+        r = self.run_cases([{"op": "diagnose", "text": "复习 12/109 组 需新学 15 组"}])[0]
+        self.assertIn("组", "\n".join(r.get("lines") or []))
 
 
 class BczDiagnoseTest(unittest.TestCase):

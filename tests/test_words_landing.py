@@ -429,6 +429,22 @@ class WordsLandingBrowserTest(unittest.TestCase):
         self.assertIn("250 个", self.credit_text())
         self.assertIn("2 个额度", self.credit_text())
 
+    def test_a_group_of_ten_words_counts_as_ten_words(self):
+        """★ 「12组」⇒ 记成 120 个词（百词斩按组说话，1 组 = 10 个单词）。
+
+        她要是照着百词斩的「复习 12 组」手填「12」，就会**少记 10 倍**：
+        明明够 2 个额度，页面却显示 1 个 ⇒ 这条必须钉死。
+        """
+        self.registry_response = _registry(per=100)
+        self.open_page()
+        self.wait_registry_applied()
+        self.fill("12组")
+        self.assertIn("120 个", self.credit_text())
+        self.assertIn("1 个额度", self.credit_text())
+        self.fill("25组")
+        self.assertIn("250 个", self.credit_text())
+        self.assertIn("2 个额度", self.credit_text())
+
     def test_ninety_nine_words_is_still_zero_credit(self):
         """零头不计：99 个词 = 0 个额度（但页面要说清楚「今天记了 99 个」）。"""
         self.registry_response = _registry(per=100)

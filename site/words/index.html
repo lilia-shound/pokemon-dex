@@ -36,10 +36,11 @@
     <h2 id="dayTitle">今天背了多少个词</h2>
 
     <div class="counter">
-      <input id="countInput" type="number" inputmode="numeric" min="0" step="1"
-             placeholder="0" autocomplete="off" enterkeyhint="done" aria-label="今天背了多少个词">
+      <input id="countInput" type="text" inputmode="numeric" autocomplete="off"
+             enterkeyhint="done" aria-label="今天背了多少个词" placeholder="0">
     </div>
     <p class="unit">个</p>
+    <p class="hint">百词斩按「组」说话：<b>1 组 = 10 个单词</b> —— 直接填「12组」也会自动换算成 120 个词。</p>
 
     <div class="quick" id="quick">
       <button type="button" class="chip" data-add="10">+10</button>
@@ -101,6 +102,6 @@
 
 </main>
 <!-- 版本号：改了 app.js 就改这个数（浏览器/CDN 会缓存旧版） -->
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
