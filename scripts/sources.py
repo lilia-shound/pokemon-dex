@@ -56,6 +56,12 @@ def validate_config(cfg: dict) -> None:
             raise SourceConfigError(f"源 {sid} 的 enabled 必须是布尔值，实际 {s['enabled']!r}")
         if not _is_int(s["per"]) or s["per"] < 1:
             raise SourceConfigError(f"源 {sid} 的 per 必须是 >=1 的整数，实际 {s['per']!r}")
+        # tolerance 是**可选**的容差字段：没有就是 0（老行为）。
+        # 写了就必须是非负整数 —— 负容差会让额度变少，比不写还糟。
+        tol = s.get("tolerance")
+        if tol is not None and (not _is_int(tol) or tol < 0):
+            raise SourceConfigError(
+                f"源 {sid} 的 tolerance 必须是 >=0 的整数，实际 {tol!r}")
         if s.get("mode") not in ("pull", "push"):
             raise SourceConfigError(f"源 {sid} 的 mode 必须是 pull 或 push，实际 {s.get('mode')!r}")
         if "maxPerDay" in s and (not _is_int(s["maxPerDay"]) or s["maxPerDay"] < 1):
@@ -115,6 +121,41 @@ def enabled_sources(cfg: dict) -> dict:
     return {sid: s for sid, s in cfg["sources"].items() if s.get("enabled", False)}
 
 
+def _tolerance_of(s: dict) -> int:
+    """某个源的容差（原始单位）：吸收统计误差后再整除 per。
+
+    微信读书的计时会少十几秒（切页/退出/前台判定都算不进去），而达标线
+    恰好压在 30 分钟（1800 秒）上 ⇒ 1783 秒这种值**总差一点点**，
+    一半的日子因此拿不到第二个额度。容差只加在**这个源自己**的量上，
+    不跨源凑（番茄钟 25 分钟就该算 25 分钟）。
+    """
+    try:
+        v = int(s.get("tolerance") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, v)
+
+
+def source_tolerance(cfg: dict, sid: str) -> int:
+    """注册表里某个源的容差（没有就是 0 = 老行为）。"""
+    s = (cfg.get("sources") or {}).get(sid) or {}
+    return _tolerance_of(s)
+
+
+def source_threshold(cfg: dict, sid: str, per_award: int) -> int:
+    """「掉一只」这个源实际要凑够多少原始量 = per × perAward − 容差。
+
+    容差 60 秒、per 900、perAward 2 ⇒ 1800 − 60 = **1740 秒（29 分钟）**
+    —— 页面和油猴脚本都用它当进度条的分母，免得「读满 30 分钟」这句话
+    比真实门槛高 1 分钟。
+    """
+    s = (cfg.get("sources") or {}).get(sid) or {}
+    per = int(s.get("per") or 0)
+    if per < 1:
+        return 0
+    return max(1, per * int(per_award) - source_tolerance(cfg, sid))
+
+
 def credit_for_day(cfg: dict, ledger_day: dict) -> dict[str, int]:
     """每个启用的源当天折算出多少额度（向下取整，零头不计）。
 
@@ -122,6 +163,7 @@ def credit_for_day(cfg: dict, ledger_day: dict) -> dict[str, int]:
     客户端可以随手写「今天专注了 99999 分钟」。一天最多就那么长，
     超出部分不是额度。负数同样夹到 0（Python 的 `//` 会向下取整，
     -100 // 25 = -4，负额度比不发放更糟）。没有 `maxPerDay` 的源不夹（保持宽松）。
+    之后加上该源的 `tolerance`（容差）再整除 —— 见 `_tolerance_of`。
     """
     out: dict[str, int] = {}
     for sid, s in enabled_sources(cfg).items():
@@ -130,7 +172,7 @@ def credit_for_day(cfg: dict, ledger_day: dict) -> dict[str, int]:
         if cap is not None:
             amount = min(amount, int(cap))
         amount = max(0, amount)
-        out[sid] = amount // int(s["per"])
+        out[sid] = (amount + _tolerance_of(s)) // int(s["per"])
     return out
 
 

@@ -108,7 +108,11 @@
     const perAward = Number(SOURCES.perAward);
     const per = Number(reg.per);
     if (!perAward || !per) return 0;
-    return perAward * per;
+    // ★ 容差：微信读书的计时会少十几秒 ⇒ 真实门槛比 perAward × per 低这么多。
+    //   少了这一句，脚本会等 30 分钟才上报，而服务端 29 分钟就已经算达标了。
+    const tol = Number(reg.tolerance);
+    const slack = (Number.isFinite(tol) && tol > 0) ? Math.trunc(tol) : 0;
+    return Math.max(1, perAward * per - slack);
   }
 
   function thresholdSeconds() {

@@ -216,6 +216,7 @@ DEX_PATH=/tmp/dex-copy.json python3 scripts/collect_worker.py
 - `data/sources.json` 的 `perAward`（现在 2）、各源的 `per`
   （weread 900 秒 / pom 25 分钟 / koreader 15 分钟 / words 100 个）
   ⇒ **没得到姜来明确同意不要改**。
+  （容差 `tolerance`：weread **60 秒**，2026-11-30 她点了头才加的。）
 
 ## ★ 微信读书的计时口径（2026-11-29 查出来的两件事）
 
@@ -239,5 +240,16 @@ DEX_PATH=/tmp/dex-copy.json python3 scripts/collect_worker.py
   3. **降 `perAward`**：2 → 1（每天 15 分钟就掉一只）⇒ 数量翻倍但门槛减半。
 - 过渡办法（不用改口径）：微信读书那 29 分 43 秒之外，**再补任何一个源的 1 个额度**
   （番茄钟 25 分钟 / 背单词 100 个 / KOReader 15 分钟）就满 2 个额度 —— 11-21、11-22、11-26 都是这么拿到的。
+
+### ✅ 已定：2026-11-30 姜来说「继续」⇒ 走**方案 1（容差 60 秒）**
+
+- 改动落在 `data/sources.json` 的 `sources.weread.tolerance = 60`（**一个数**）；
+  算式是 `floor((原始量 + 容差) / per)`，服务端 `scripts/sources.py` 与客户端 `site/app.js` 逐字同构
+  （`tests/test_tolerance_parity.py` 用出厂注册表逐值对拍）。
+- **真实门槛 1740 秒（29 分钟）**，页面文案、油猴脚本的进度条、`today.threshold` 全都跟着变
+  —— 显示的门槛必须等于真实门槛（`RegistryDexConsistencyTest` 钉着）。
+- 后果（已生效）：11-27（1784）、11-28（1783）**补发**了 2 只；11-30（1786）当天就达标。
+  **11-29（1714 秒，差 86 秒）没有补** —— 那不是统计损耗，是真少读了 1.5 分钟，不在容差范围里。
+- 想改容差大小：只动 `data/sources.json` 那个数（60 → 90 就能连 11-29 一起救回来），**代码不用改**。
 - `data/dex.json` 的 `form` 字段（形态推进由 `award.py` 自己算，幂等）。
 - 不要再跑 `--migrate-only`（只该在迁移当天跑一次，跑多了会把当天的读数清零）。

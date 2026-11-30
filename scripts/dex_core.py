@@ -106,6 +106,8 @@ def build_state(old: dict, cfg: dict, today: str, today_sources: dict,
     }
     weread_per = int(cfg.get("sources", {}).get("weread", {}).get("per", 0))
     per_award = int(cfg["perAward"])
+    # 「掉一只实际要读多久」＝ per × perAward − 该源的容差（微信读书少算的几十秒）
+    threshold = src.source_threshold(cfg, "weread", per_award) or per_award * weread_per
     return {
         "version": 2,
         "collected": collected,
@@ -118,7 +120,8 @@ def build_state(old: dict, cfg: dict, today: str, today_sources: dict,
             "seconds": int(today_map.get("weread", 0)),
             # 读方（site/app.js、plugin）拿 threshold 当「掉一只要读多久」用，
             # 所以这里发的是「掉一只实际需要的微信读书秒数」，不是 1 个额度的量。
-            "threshold": per_award * weread_per,
+            # ★ 含容差（source_threshold）—— 页面显示的门槛必须等于真实门槛。
+            "threshold": threshold,
             "sources": today_map,
             "credit": src.day_credit(cfg, today_map),
             "perAward": per_award,

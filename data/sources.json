@@ -15,6 +15,7 @@
       "icon": "📖",
       "unit": "秒",
       "per": 900,
+      "tolerance": 60,
       "mode": "pull",
       "enabled": true,
       "maxPerDay": 86400

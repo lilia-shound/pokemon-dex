@@ -291,8 +291,12 @@ class RegistryDexConsistencyTest(unittest.TestCase):
 
     @staticmethod
     def _expected_threshold(registry: dict) -> int:
-        """掉 1 只实际需要的微信读书秒数 = perAward × weread.per。"""
-        return int(registry["perAward"]) * int(registry["sources"]["weread"]["per"])
+        """掉 1 只实际需要的微信读书秒数 = perAward × weread.per − 容差。
+
+        ★ 含容差（source_threshold）：页面/油猴脚本显示的门槛必须等于真实门槛，
+        否则会显示「读满 30 分钟」而实际 29 分钟就够（差的正是微信读书少算的几十秒）。
+        """
+        return src.source_threshold(registry, "weread", int(registry["perAward"]))
 
     def _dex_threshold(self, path: pathlib.Path) -> int:
         dex = json.loads(path.read_text(encoding="utf-8"))
@@ -310,6 +314,87 @@ class RegistryDexConsistencyTest(unittest.TestCase):
         site_dex = REGISTRY_PATH.parent.parent / "site" / "dex.json"
         self.assertEqual(self._dex_threshold(site_dex),
                          self._expected_threshold(registry))
+
+
+class ToleranceTest(unittest.TestCase):
+    """容差（tolerance）：吸收统计误差再整除 per。
+
+    为什么要有这个东西：微信读书的计时会少十几秒（切页/退出/前台判定），
+    而达标线恰好压在 30 分钟（1800 秒）上 ⇒ 1783 秒这种值**总差一点点**，
+    一半的日子因此拿不到第二个额度。容差只加在这个源自己身上，不跨源凑。
+    """
+
+    @staticmethod
+    def _cfg_with_tolerance(tol=None):
+        c = cfg()
+        if tol is not None:
+            c["sources"]["weread"]["tolerance"] = tol
+        return c
+
+    def test_no_tolerance_means_old_behaviour(self):
+        """没有这个字段 = 老算法（1783 秒仍然是 1 个额度）。"""
+        got = src.credit_for_day(self._cfg_with_tolerance(), {"weread": 1783})
+        self.assertEqual(got["weread"], 1)
+
+    def test_zero_tolerance_is_same_as_absent(self):
+        got = src.credit_for_day(self._cfg_with_tolerance(0), {"weread": 1783})
+        self.assertEqual(got["weread"], 1)
+
+    def test_tolerance_shifts_the_boundary(self):
+        """容差 60 ⇒ 1740 秒起算 2 个额度（1740 = 1800 − 60）。"""
+        c = self._cfg_with_tolerance(60)
+        self.assertEqual(src.credit_for_day(c, {"weread": 1739})["weread"], 1)
+        self.assertEqual(src.credit_for_day(c, {"weread": 1740})["weread"], 2)
+
+    def test_tolerance_does_not_leak_into_other_sources(self):
+        """容差只加在这个源自己身上：番茄钟 25 分钟还是 25 分钟。"""
+        c = self._cfg_with_tolerance(60)
+        got = src.credit_for_day(c, {"weread": 1800, "pom": 25})
+        self.assertEqual(got["weread"], 2)
+        self.assertEqual(got["pom"], 1)
+
+    def test_tolerance_applies_after_the_max_per_day_clip(self):
+        """容差在夹到 maxPerDay 之后加 —— 客户端报 99999 分钟也只能按一天算。"""
+        c = self._cfg_with_tolerance(60)
+        got = src.credit_for_day(c, {"weread": 999999})
+        self.assertEqual(got["weread"], (86400 + 60) // 900)
+
+    def test_negative_amount_is_still_zero(self):
+        """负数夹到 0 之后才加容差（不能因为容差给负量发额度）。"""
+        c = self._cfg_with_tolerance(60)
+        self.assertEqual(src.credit_for_day(c, {"weread": -100})["weread"], 0)
+
+    def test_rejects_negative_tolerance(self):
+        """负容差会让额度变少，比不写还糟 ⇒ 配置阶段就报错。"""
+        with self.assertRaises(src.SourceConfigError):
+            src.validate_config(self._cfg_with_tolerance(-1))
+
+    def test_rejects_non_int_tolerance(self):
+        with self.assertRaises(src.SourceConfigError):
+            src.validate_config(self._cfg_with_tolerance("60"))
+
+    def test_rejects_bool_tolerance(self):
+        # bool 是 int 的子类，但 True 不该被当成 1 接受
+        with self.assertRaises(src.SourceConfigError):
+            src.validate_config(self._cfg_with_tolerance(True))
+
+    def test_source_threshold_is_per_times_per_award_minus_tolerance(self):
+        c = self._cfg_with_tolerance(60)
+        self.assertEqual(src.source_threshold(c, "weread", 2), 1740)
+
+    def test_source_threshold_without_tolerance_is_unchanged(self):
+        c = self._cfg_with_tolerance()
+        self.assertEqual(src.source_threshold(c, "weread", 2), 1800)
+
+    def test_shipped_registry_has_the_weread_tolerance(self):
+        """出厂配置里微信读书的容差是 60 秒（= 挡掉实测的 4~24 秒统计损耗）。
+
+        ★ 这是**口径**，写在仓库里当契约；改它要她点头（docs/ops/cron-notes.md）。
+        """
+        registry = registry_raw()
+        self.assertEqual(int(registry["sources"]["weread"]["tolerance"]), 60)
+        self.assertEqual(src.source_threshold(registry, "weread",
+                                              int(registry["perAward"])), 1740)
 
 
 if __name__ == "__main__":

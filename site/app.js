@@ -34,10 +34,21 @@ function esc(s) {
    额度是中枢的中间货币：不同行为的单位不可通约（秒 / 分钟 / 个词），
    但「每天掉一只宝可梦」的名额是统一的。
    服务端的算式（scripts/sources.py 的 credit_for_day）：
-       min(raw, maxPerDay) → max(0, …) → // per     # 每个源各自 floor
+       min(raw, maxPerDay) → max(0, …) → + tolerance → // per   # 每个源各自 floor
    当天总额度 = 各启用源的额度之和。
    **差一个额度就是「她明明凑够了，页面却说没够」** ⇒ 这段口径不许改。
 */
+
+/**
+ * 某个源的容差（与服务端 _tolerance_of 同构）。
+ * 微信读书的计时会少十几秒 ⇒ 达标线（1800 秒 = 30 分钟）旁边有个小坑，
+ * 容差就是填这个坑的。没有这个字段就是 0 = 老行为。
+ */
+function toleranceOf(src) {
+  const v = Number(src && src.tolerance);
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.trunc(v));
+}
 
 /** 一个源今天折算出多少额度（与服务端 credit_for_day 同一算式）。 */
 function creditForSource(raw, src) {
@@ -52,7 +63,7 @@ function creditForSource(raw, src) {
     if (Number.isFinite(c)) amount = Math.min(amount, c);
   }
   amount = Math.max(0, amount);
-  return Math.floor(amount / per);
+  return Math.floor((amount + toleranceOf(src)) / per);
 }
 
 /** 注册表里启用的源（与服务端 enabled_sources 同一口径：enabled 为假就不算）。 */
@@ -405,7 +416,9 @@ function equivalentsText(perAward) {
   for (const s of registrySources()) {
     const per = Number(s.cfg.per);
     if (!(per >= 1)) continue;
-    parts.push(`${s.name} ${formatNice(per * perAward, s.unit)}`);
+    // 实际门槛 = per × perAward − 容差（与服务端 source_threshold 同一个式子）
+    const need = Math.max(1, per * perAward - toleranceOf(s.cfg));
+    parts.push(`${s.name} ${formatNice(need, s.unit)}`);
   }
   // 注册表没加载上 ⇒ **不说具体数字**（宁可少说一句，也不说错的）：
   // today.threshold 是微信读书专用的旧口径，不能拿它当多源的等价值。
@@ -911,6 +924,7 @@ function initTabs() {
 // 但测试要能**在浏览器里**问出「页面算出来的额度是多少」，才好跟服务端对拍。
 window.DexPage = {
   creditForSource,
+  toleranceOf,
   sourceCredits,
   perAwardOf,
   thresholdSentence,
