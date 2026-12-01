@@ -41,11 +41,12 @@ def load_state(path: str = STATE_PATH) -> dict:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return {"awarded": [], "streak": {}}
+        return {"awarded": [], "streak": {}, "progress": {}}
     if not isinstance(data, dict):
-        return {"awarded": [], "streak": {}}
+        return {"awarded": [], "streak": {}, "progress": {}}
     data.setdefault("awarded", [])
     data.setdefault("streak", {})
+    data.setdefault("progress", {})
     return data
 
 
@@ -95,6 +96,30 @@ def should_warn_streak(streak, credit, per_award, now: datetime.datetime,
     if int(streak or 0) < 2:
         return False
     if int(credit or 0) >= int(per_award or 1):
+        return False
+    if now.hour < WARN_HOUR:
+        return False
+    return True
+
+
+def should_send_progress(credit: int, per_award: int, awarded_today: bool,
+                         now: datetime.datetime, warned_today: bool) -> bool:
+    """今天要不要发「今天攒到几个额度了」这封进度邮件。
+
+    四条全满足才发：
+    - 今天已经有额度（credit >= 1）—— 没有额度就没有进度可说；
+    - **今天还没抽到宝可梦** —— 抽到过就有收服邮件了，不重复打扰；
+    - 北京时间已经 >= 21:00（她晚上读书/背词时提醒最有用）；
+    - 今天还没发过进度邮件（一天最多一封）。
+
+    ★ per_award **不参与触发判定**（额度够了但还没抽到也该说一声），
+      它只用来写邮件正文里「还差几个」。
+    """
+    if warned_today:
+        return False
+    if int(credit or 0) < 1:
+        return False
+    if awarded_today:
         return False
     if now.hour < WARN_HOUR:
         return False
@@ -243,6 +268,41 @@ def build_streak_email(missing: int, streak: int, per_award: int) -> tuple[str, 
     return (subject, html)
 
 
+def build_progress_email(credit: int, per_award: int, streak: int,
+                         sources: dict) -> tuple[str, str]:
+    """进度邮件：今天攒到几个额度、还差几个掉一只。
+
+    语气沿用 `build_streak_email`：**温和，不写成警报**。
+    """
+    credit = int(credit or 0)
+    per_award = int(per_award or 2)
+    missing = max(0, per_award - credit)
+    subject = "训练家图鉴 · 今天 %d/%d 个额度" % (credit, per_award)
+    lines = _source_bits(sources)
+    body = "今天已经攒到 <b>%d</b> 个额度" % credit
+    if lines:
+        body += "（%s）" % "、".join(lines)
+    body += "。"
+    if missing > 0:
+        body += "<br/>还差 <b>%d</b> 个额度就掉 1 只宝可梦。" % missing
+    else:
+        body += "<br/>额度已经够了。"
+    body += "<br/><b>%d 天连读</b>。" % int(streak or 0)
+    body += ('<br/><span style="color:#9a8d80;font-size:13px;">'
+             '没到 %d 个额度就没有宝可梦，也没有惩罚 —— 明天照样能重新开始。</span>'
+             % per_award)
+    html = (
+        '<div style="%s">'
+        '<div style="font-size:18px;font-weight:700;">今天的进度</div>'
+        '<div style="font-size:14px;margin-top:10px;line-height:1.7;">%s</div>'
+        '<a href="%s" style="display:inline-block;margin-top:14px;background:#c8623a;'
+        'color:#fffdf8;padding:10px 22px;border-radius:999px;text-decoration:none;'
+        'font-size:14px;font-weight:600;">去图鉴</a>'
+        '</div>'
+    ) % (_MAIL_CSS, body, SITE_URL)
+    return (subject, html)
+
+
 # ---------- 发送 ----------
 
 def send_email(subject: str, html: str, api_key: str | None = None,
@@ -296,19 +356,26 @@ def _load_dex(path: str) -> dict:
         return {}
 
 
-def _source_text(dex: dict) -> str:
-    """「这轮的投入：微信读书 30 分钟 + 番茄钟 25 分钟」—— 让她知道是哪些凑的。"""
-    today = dex.get("today") or {}
-    sources = today.get("sources") or {}
+def _source_bits(sources: dict) -> list[str]:
+    """今天的量逐个源写成「微信读书 1786 秒」「番茄钟 25 分钟」。
+
+    ★ 收服邮件与进度邮件**共用这一套口径**（别在两处各写一份名字表）。
+    """
     names = {"weread": "微信读书", "pom": "番茄钟", "koreader": "KOReader",
              "words": "背单词"}
     units = {"weread": "秒", "pom": "分钟", "koreader": "分钟", "words": "个"}
     bits = []
-    for sid, amount in sorted(sources.items()):
+    for sid, amount in sorted((sources or {}).items()):
         if not amount:
             continue
         bits.append("%s %s %s" % (names.get(sid, sid), amount, units.get(sid, "")))
-    return " + ".join(bits)
+    return bits
+
+
+def _source_text(dex: dict) -> str:
+    """「这轮的投入：微信读书 30 分钟 + 番茄钟 25 分钟」—— 让她知道是哪些凑的。"""
+    today = dex.get("today") or {}
+    return " + ".join(_source_bits(today.get("sources") or {}))
 
 
 def main(dex_path: str = "data/dex.json", state_path: str = STATE_PATH,
@@ -340,6 +407,26 @@ def main(dex_path: str = "data/dex.json", state_path: str = STATE_PATH,
         if sender(subject, html):
             # 先发后记 —— 发失败就不记，下轮还会重发
             state.setdefault("awarded", []).extend(award_key(e) for e in pending)
+            sent.append(subject)
+        else:
+            skipped.append(subject)
+
+    # ---- 今天的进度（额度有了、但今天还没抽到 ⇒ 说一声） ----
+    # ★ 顺序固定：收服 → 进度 → 连读（设计文档 §6.3）。
+    #   同一天可能收到「进度 + 连读提醒」两封 —— 前者说进度、后者说快断了，
+    #   是两种信息，可以接受。
+    progress_state = state.get("progress") or {}
+    warned_progress = bool(progress_state.get(today))
+    awarded_today = any(str(c.get("date") or "") == today
+                         for c in (dex.get("collected") or []))
+    credit = int((dex.get("today") or {}).get("credit") or 0)
+    per_award = int((dex.get("today") or {}).get("perAward") or 2)
+    if should_send_progress(credit, per_award, awarded_today, now, warned_progress):
+        subject, html = build_progress_email(
+            credit, per_award, int(dex.get("streak") or 0),
+            (dex.get("today") or {}).get("sources") or {})
+        if sender(subject, html):
+            state.setdefault("progress", {})[today] = True
             sent.append(subject)
         else:
             skipped.append(subject)

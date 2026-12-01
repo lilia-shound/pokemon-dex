@@ -89,7 +89,7 @@ class StateFileTest(unittest.TestCase):
     def test_missing_file_gives_an_empty_state(self):
         with tempfile.TemporaryDirectory() as d:
             st = notify.load_state(os.path.join(d, "nope.json"))
-            self.assertEqual(st, {"awarded": [], "streak": {}})
+            self.assertEqual(st, {"awarded": [], "streak": {}, "progress": {}})
 
     def test_broken_file_gives_an_empty_state(self):
         with tempfile.TemporaryDirectory() as d:
@@ -353,6 +353,134 @@ class MainFlowTest(unittest.TestCase):
                     now=datetime.datetime(2026, 11, 23, 10, 0), sender=failing)
         st = notify.load_state(st_p)
         self.assertEqual(st["awarded"], [])
+
+
+class ProgressEmailTest(unittest.TestCase):
+    """★ 「今天攒到额度了但没抽到」也要通知她 —— 那是投递后唯一的回音。
+
+    背景：客户端交上去之后，账本要等 cron 才动 ⇒ 交完到结算之间是静默的。
+    这一封邮件就是那段静默里唯一的回音（收服邮件只在**真的抽到**时才有）。
+    """
+
+    def _now(self, hour=21, minute=0):
+        return datetime.datetime(2026, 12, 1, hour, minute)
+
+    def test_it_fires_when_there_is_a_credit_and_no_pokemon_today(self):
+        self.assertTrue(
+            notify.should_send_progress(1, 2, False, self._now(), False))
+
+    def test_it_does_not_fire_when_a_pokemon_was_collected_today(self):
+        """今天已经抽到了 ⇒ 收服邮件已经说过进度，不重复打扰。"""
+        self.assertFalse(
+            notify.should_send_progress(2, 2, True, self._now(), False))
+
+    def test_it_does_not_fire_without_any_credit(self):
+        self.assertFalse(
+            notify.should_send_progress(0, 2, False, self._now(), False))
+
+    def test_it_does_not_fire_before_nine_in_the_evening(self):
+        self.assertFalse(
+            notify.should_send_progress(1, 2, False, self._now(hour=15), False))
+
+    def test_it_fires_only_once_a_day(self):
+        self.assertFalse(
+            notify.should_send_progress(1, 2, False, self._now(), True))
+
+    def test_the_email_says_how_many_credits_are_missing(self):
+        subject, html = notify.build_progress_email(
+            1, 2, 3, {"weread": 1786, "pom": 25})
+        self.assertIn("1/2", subject)
+        self.assertIn("还差", html)
+        self.assertIn("1", html)
+        self.assertIn("微信读书", html)
+        self.assertIn("番茄钟", html)
+
+    def test_the_email_keeps_the_tone_gentle(self):
+        """没掉宝可梦也没有惩罚 —— 别写成警报。"""
+        _subject, html = notify.build_progress_email(1, 2, 0, {})
+        self.assertIn("没有惩罚", html)
+
+    def test_the_email_says_the_amount_is_enough(self):
+        """额度够了（还没抽到）⇒ 说「额度已经够了」，别还说「还差 N 个」。"""
+        _subject, html = notify.build_progress_email(2, 2, 1, {"pom": 25})
+        self.assertIn("额度已经够了", html)
+        self.assertNotIn("还差", html)
+
+
+class ProgressMailFlowTest(unittest.TestCase):
+    """进度邮件的端到端：读 dex.json → 判定 → 发 → 记幂等。"""
+
+    def _dex(self, **kw):
+        base = {
+            "version": 2,
+            "collected": [],
+            "streak": 0,
+            "today": {"date": "2026-12-01", "seconds": 1786, "threshold": 1740,
+                      "sources": {"weread": 1786}, "credit": 1, "perAward": 2},
+        }
+        base.update(kw)
+        return base
+
+    def _write_dex(self, d, dex):
+        p = os.path.join(d, "dex.json")
+        pathlib.Path(p).write_text(json.dumps(dex, ensure_ascii=False), encoding="utf-8")
+        return p
+
+    def test_the_progress_mail_is_sent_in_the_evening(self):
+        d = tempfile.mkdtemp()
+        sent = []
+        def fake_sender(subject, html, **kw):
+            sent.append(subject)
+            return True
+        notify.main(dex_path=self._write_dex(d, self._dex()),
+                    state_path=os.path.join(d, "state.json"),
+                    now=datetime.datetime(2026, 12, 1, 21, 30),
+                    sender=fake_sender)
+        self.assertEqual(len(sent), 1, "今天有额度但没抽到 ⇒ 该有一封进度邮件：%r" % (sent,))
+        self.assertIn("1/2", sent[0])
+
+    def test_it_is_not_sent_twice_in_a_day(self):
+        """★ 一天最多一封 —— 第二轮（3 小时后）不该再发。"""
+        d = tempfile.mkdtemp()
+        dex_p = self._write_dex(d, self._dex())
+        st_p = os.path.join(d, "state.json")
+        sent = []
+        def fake_sender(subject, html, **kw):
+            sent.append(subject)
+            return True
+        notify.main(dex_path=dex_p, state_path=st_p,
+                    now=datetime.datetime(2026, 12, 1, 21, 30), sender=fake_sender)
+        notify.main(dex_path=dex_p, state_path=st_p,
+                    now=datetime.datetime(2026, 12, 1, 22, 30), sender=fake_sender)
+        self.assertEqual(len(sent), 1, "同一天不该发两封：%r" % (sent,))
+
+    def test_it_is_not_sent_when_a_pokemon_was_collected_today(self):
+        """今天已经抽到了 ⇒ 收服邮件已经说过进度。"""
+        d = tempfile.mkdtemp()
+        dex = self._dex(collected=[{"date": "2026-12-01", "id": "0961",
+                                     "nameZh": "三海地鼠", "shiny": False}])
+        sent = []
+        def fake_sender(subject, html, **kw):
+            sent.append(subject)
+            return True
+        notify.main(dex_path=self._write_dex(d, dex),
+                    state_path=os.path.join(d, "state.json"),
+                    now=datetime.datetime(2026, 12, 1, 21, 30),
+                    sender=fake_sender)
+        self.assertEqual(len(sent), 1, "只该有收服邮件那一封：%r" % (sent,))
+        self.assertIn("三海地鼠", sent[0])
+
+    def test_it_is_not_sent_in_the_morning(self):
+        d = tempfile.mkdtemp()
+        sent = []
+        def fake_sender(subject, html, **kw):
+            sent.append(subject)
+            return True
+        notify.main(dex_path=self._write_dex(d, self._dex()),
+                    state_path=os.path.join(d, "state.json"),
+                    now=datetime.datetime(2026, 12, 1, 10, 0),
+                    sender=fake_sender)
+        self.assertEqual(sent, [], "早上别催：%r" % (sent,))
 
 
 if __name__ == "__main__":
