@@ -262,3 +262,37 @@ DEX_PATH=/tmp/dex-copy.json python3 scripts/collect_worker.py
   `git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 clone --depth 1 https://github.com/lilia-shound/pokemon-dex.git /workspace/pokemon-reading-dex`
 - ⇒ **默认参数连挂 2 次以上就换 HTTP/1.1**，别把重试额度耗光（这是网络抖动，不是代码问题，别改代码）。
 - 判据仍是 `scripts/award.py` 在不在，不是目录在不在。
+
+## ★ 链路自检端点（2026-12-01）
+
+`POST https://pokemon-dex-ingest.pages.dev/ping`（`X-Dex-Token`）：
+**只回声，不进队列、不碰账本** ⇒ 客户端用它 10 秒验通链路。
+- 200 `{"ok":true,"serverTime":"...","source":"pokemon-dex-ingest"}`
+- 401 凭证不对 / 503 队列存储没绑定
+
+cron **不用**这个端点（cron 用的是 `/pull`）。
+
+三个子页的「自检链路」按钮打的就是它（`site/{pomodoro,words,koreader}/app.js` 的
+`pingLink()` —— 三页逐字相同，`tests/test_ingest_drift.py` 盯着）。
+★ `pingLink` **只在点按钮时**才发请求 —— 页面加载时一个都不发
+（`tests/test_pomodoro_selfcheck.py` 的 `test_the_page_load_does_not_ping` 钉着）。
+
+### ★ 已知取舍：客户端可以自报任意投入量
+
+番茄钟页的快捷按钮（+10/+20/+50）能手动加分钟 ⇒ 理论上能手动凑出额度换宝可梦。
+根因是架构本身：客户端只报量，服务端没法验证「这 25 分钟是不是真跑出来的」
+（要验证就得给客户端发签名密钥，复杂度与收益不成比例）。
+
+**本轮不处理，也不新增任何放大它的入口**（不加「+5」按钮）⇒ 取舍权在姜来手里。
+
+### ★ 结算进度邮件（2026-12-01 新增）
+
+`scripts/notify.py` 多了一种邮件：**今天有额度（credit ≥ 1）但今天还没抽到宝可梦** ⇒
+北京时间 ≥ 21:00 时发一封，一天最多一封。
+
+- 幂等记在 `data/notify_state.json` 的 `progress` 键（`{"YYYY-MM-DD": true}`）
+- 发送顺序固定：**收服 → 进度 → 连读**（同一天可能收到「进度 + 连读提醒」两封，这是设计里说好的）
+- **实现偏差**：计划里原本打算另读 `data/sources.json` 拿源名/单位，
+  实际改成复用 `_source_text` 那份名字表（`_source_bits`）——
+  两处口径本来就是同一套（注册表里的 `name`/`unit` 与硬编码表逐字相同），
+  没必要再多一处 IO 和第二份真相。
