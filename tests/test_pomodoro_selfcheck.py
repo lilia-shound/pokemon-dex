@@ -121,6 +121,36 @@ class PomodoroSelfCheckTest(unittest.TestCase):
         self.page.wait_for_timeout(2500)
         self.assertEqual(pings, [], "页面加载时不该发自检请求：%r" % (pings,))
 
+    def test_the_button_ships_disabled(self):
+        """★ 按钮**出厂就带 disabled** —— 注册表没到之前不许能点。
+
+        真机验证时踩到的坑：一开页面就点「自检链路」，那时按钮还没接上事件 ⇒
+        点了**什么也没发生**（她只会以为按钮坏了）。
+        而且那时通道开没开都还不知道 ⇒ 硬点也只能回一句「通道没开」，那是在骗她。
+
+        ★ 为什么查文件而不是掐着网络：注册表请求要**一直悬着**才能观察那个窗口，
+          而那会留一条挂死的 asyncio 任务（关页面时刷一片警告）。
+          HTML 出厂带 disabled 才是这个保证的**根**——
+          JS 只会在「注册表这次读完了」之后才把它解禁。
+        """
+        html = (ROOT / "site" / "pomodoro" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="btnPing"', html)
+        import re
+        m = re.search(r'<button[^>]*id="btnPing"[^>]*>', html)
+        self.assertIsNotNone(m, "找不到自检按钮")
+        self.assertIn("disabled", m.group(0),
+                      "自检按钮出厂必须带 disabled：%s" % (m.group(0),))
+
+    def test_the_button_wakes_up_when_the_registry_lands(self):
+        """★ 注册表到了 ⇒ 按钮解禁（不然她永远点不动）。"""
+        self.page.goto(self.origin + "/pomodoro/index.html", wait_until="commit")
+        self.page.wait_for_selector("#btnPing", timeout=30000)
+        self.page.wait_for_function(
+            "() => { const b = document.querySelector('#btnPing');"
+            " return b && !b.disabled; }", timeout=30000)
+        self.assertFalse(self.page.is_disabled("#btnPing"),
+                         "注册表到了之后自检按钮必须能点")
+
 
 if __name__ == "__main__":
     unittest.main()

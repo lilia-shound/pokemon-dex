@@ -1429,6 +1429,31 @@ async function main() {
   const pingOff = await api.pingLink();
   obs.pingOff = { ok: pingOff.ok, kind: pingOff.kind, message: pingOff.message };
 
+  /* ---- 链路自检：网络半死不活 ⇒ 超时窗口要兜住（不能永远挂着） ---- */
+  reset();
+  api.state.ingest = { url: 'https://worker.example/ingest', token: 'tok-abc', enabled: true };
+  fetchImpl = function (url, opts) {
+    // body 迟迟不来 —— 只有 abort 才会结束它（跟 postIngest 那个坑一样）
+    return Promise.resolve({
+      ok: true, status: 200,
+      text: function () {
+        return new Promise(function (resolve, reject) {
+          opts.signal.addEventListener('abort', function () {
+            const e = new Error('Aborted');
+            e.name = 'AbortError';
+            reject(e);
+          });
+        });
+      },
+    });
+  };
+  const pingTimeout = await Promise.race([
+    api.pingLink().then((r) => ({ settled: true, kind: (r && r.kind) || '' }),
+                        (e) => ({ settled: true, kind: 'threw:' + String(e && e.message) })),
+    new Promise(function (r) { setTimeout(function () { r({ settled: false, kind: '' }); }, 800); }),
+  ]);
+  obs.pingTimeout = pingTimeout;
+
   /* ---- ★ 「组」换算：1 组 = 10 个单词（百词斩按组说话，记数页按词记账） ---- */
   obs.wordCount = {
     plain: api.parseWordCount('137'),
@@ -1794,6 +1819,19 @@ class PomodoroIngestContractTest(unittest.TestCase):
     def setUpClass(cls):
         cls.js = POM_JS.read_text(encoding="utf-8")
 
+    def test_the_ping_button_waits_for_the_registry(self):
+        """★ 自检按钮在「注册表这次请求结束」之前不许能点。
+
+        真机验证时踩到的坑：页面刚打开就点「自检链路」⇒ 事件还没接上，
+        点了**什么也没发生**（她只会以为按钮坏了）。
+        ★ 用 REGISTRY_DONE 而不是 REGISTRY_LOADED ——
+          后者在「注册表读失败」时也会置 true（老办法不依赖配置），
+          而自检要等的是「这次请求结束了」（那时才知道通道开没开）。
+        """
+        self.assertIn("pingBtn.disabled = !REGISTRY_DONE", self.js,
+                      "自检按钮的解禁条件必须是「注册表这次读完了」")
+
+
     def test_the_page_posts_to_the_ingest_endpoint(self):
         self.assertIn("postIngest", self.js, "要有 postIngest")
         self.assertIn("X-Dex-Token", self.js, "要带 ingest token 头")
@@ -1981,6 +2019,16 @@ class WordsIngestBehaviorTest(unittest.TestCase):
         self.assertEqual(net.get("kind"), "network")
         off = self.obs.get("pingOff") or {}
         self.assertEqual(off.get("kind"), "off")
+
+    def test_the_self_check_gives_up_when_the_network_hangs(self):
+        """★ 网络半死不活时，自检要**在超时窗口内**给个说法，不能永远挂着。
+
+        真机验证时发现的：自检原本没有超时窗口 —— 连接卡住时按钮点了没反应，
+        她会以为按钮坏了。
+        """
+        t = self.obs.get("pingTimeout") or {}
+        self.assertTrue(t.get("settled"), "自检必须自己结束（超时窗口兜住）：%r" % (t,))
+        self.assertEqual(t.get("kind"), "timeout", "超时要能跟别的失败区分开：%r" % (t,))
 
     # ---------------- 队列 ----------------
 
@@ -2421,6 +2469,15 @@ class WordsIngestContractTest(unittest.TestCase):
             3,
             "背单词页的网络请求不该变多（只有 sources.json 一个 + 投递那一个 + 自检一个）",
         )
+
+    def test_the_ping_button_waits_for_the_registry(self):
+        """★ 自检按钮在「注册表这次请求结束」之前不许能点。
+
+        真机验证时踩到的坑：页面刚打开就点「自检链路」⇒ 事件还没接上，
+        点了**什么也没发生**（她只会以为按钮坏了）。
+        """
+        self.assertIn("pingBtn.disabled = !state.registryLoaded", self.js,
+                      "自检按钮的解禁条件必须是「注册表这次读完了」")
 
     def test_the_page_keeps_the_github_way_as_a_fallback(self):
         """老办法不许删 —— workers.dev 在国内可能抽风。"""
@@ -3893,6 +3950,15 @@ class KoreaderIngestContractTest(unittest.TestCase):
             3,
             "KOReader 落地页的网络请求不该变多（只有 sources.json 一个 + 投递那一个 + 自检一个）",
         )
+
+    def test_the_ping_button_waits_for_the_registry(self):
+        """★ 自检按钮在「注册表这次请求结束」之前不许能点。
+
+        真机验证时踩到的坑：页面刚打开就点「自检链路」⇒ 事件还没接上，
+        点了**什么也没发生**（她只会以为按钮坏了）。
+        """
+        self.assertIn("pingBtn.disabled = !state.registryLoaded", self.js,
+                      "自检按钮的解禁条件必须是「注册表这次读完了」")
 
     def test_the_page_keeps_the_github_way_as_a_fallback(self):
         """老办法不许删 —— workers.dev 在国内可能抽风。"""

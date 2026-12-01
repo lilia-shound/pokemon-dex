@@ -41,6 +41,11 @@ let INGEST = null;
  *   ⇒ 按钮要**等**它；提示也要分开说。
  */
 let REGISTRY_LOADED = false;
+// ★ 注册表**这次请求结束了没有**（读到 or 读失败，都算结束）。
+//   跟 REGISTRY_LOADED 不是一回事：REGISTRY_LOADED 在「读失败」时也会置 true
+//   （老办法不依赖配置 ⇒ 同步按钮必须还能点），
+//   而自检按钮要等的是「这次请求结束了」—— 那时才知道通道开没开。
+let REGISTRY_DONE = false;
 /**
  * 投递进行中（连点两次「同步」时用它挡住第二次）。
  * workers.dev 在国内慢，15 秒超时窗口里很容易再点一下 ⇒ 两个 POST 同时在飞；
@@ -973,18 +978,27 @@ async function pingLink() {
   const startedAt = Date.now();
   let resp = null;
   let text = '';
+  // ★ 自检**也要有超时窗口** —— 不然网络半死不活时按钮永远没反应，
+  //   她会以为按钮坏了。窗口跟投递一样（实测首包可能要 7~45 秒）。
+  const ctrl = new AbortController();
+  const timer = setTimeout(function () { ctrl.abort(); }, INGEST_TIMEOUT_MS);
   try {
     resp = await fetch(url, {
       method: 'POST',
       headers: { 'X-Dex-Token': INGEST.token || '' },
+      signal: ctrl.signal,
     });
     text = await resp.text();
   } catch (e) {
+    clearTimeout(timer);
+    const timedOut = !!(e && e.name === 'AbortError');
     return {
-      ok: false, kind: 'network', elapsedMs: Date.now() - startedAt,
-      message: '链路不通（网络）· 先别交报告',
+      ok: false, kind: timedOut ? 'timeout' : 'network',
+      elapsedMs: Date.now() - startedAt,
+      message: (timedOut ? '链路不通（超时）' : '链路不通（网络）') + '· 先别交报告',
     };
   }
+  clearTimeout(timer);
   const elapsedMs = Date.now() - startedAt;
   if (!resp.ok) {
     const kind = (resp.status === 401 || resp.status === 403) ? 'auth'
@@ -1114,6 +1128,10 @@ function renderSync() {
   // ★ 通道配置还没读到 ⇒ 按钮也置灰 —— 她一眼就知道「还没准备好」，
   //   不会以为功能没上线，也不会点出一个「已打开提交页」的老办法降级。
   if (btn) btn.disabled = (dayCount === 0 || !REGISTRY_LOADED);
+  // ★ 自检按钮同样要等注册表 —— 通道配置没读到时它连「通道有没有开」都不知道，
+  //   点下去只会说「通道没开」⇒ 那是在骗她（真机验证时踩到过）。
+  const pingBtn = $('#btnPing');
+  if (pingBtn) pingBtn.disabled = !REGISTRY_DONE;
   const sub = $('#syncSub');
   if (sub) sub.textContent = dayCount ? dayCount + ' 天' : '';
   const hint = $('#syncHint');
@@ -1221,6 +1239,7 @@ function loadList() {
       INGEST = (d && d.ingest && typeof d.ingest === 'object') ? d.ingest : null;
       // ★ 注册表到了 ⇒ 按钮解禁、提示可以按通道状态说话了
       REGISTRY_LOADED = true;
+      REGISTRY_DONE = true;
       renderSync();
       // 配置到了 ⇒ 把上次没交上去的补发掉
       // ★ 这里必须挂 .catch —— flushPending 是异步的，漏了会在控制台留一条
@@ -1232,6 +1251,9 @@ function loadList() {
       INGEST = null;
       // ★ 但按钮**要能点**（走老办法）—— 不然她连兜底的路都没了
       REGISTRY_LOADED = true;
+      // ★ 这次请求**结束了**（虽然没读到）⇒ 自检按钮也解禁 ——
+      //   它会老实回答「通道没开」，而不是永远灰着。
+      REGISTRY_DONE = true;
       renderSync();
     });
 }
@@ -1364,7 +1386,7 @@ function registerSW() {
   // ★ 版本号：**改了 sw.js 就改这个数** ——
   //   SW 脚本本身走 HTTP 缓存 ⇒ 不换 URL 的话浏览器可能一直用旧的那份
   //   （缓存名是 pomodoro-shell-v3，里面的 app.js?v=2 也要跟 index.html 一致）。
-  navigator.serviceWorker.register('sw.js?v=4').catch(() => { /* 装不上也不影响用 */ });
+  navigator.serviceWorker.register('sw.js?v=5').catch(() => { /* 装不上也不影响用 */ });
 }
 
 /* ---------- 启动 ---------- */

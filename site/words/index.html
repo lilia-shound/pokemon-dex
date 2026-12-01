@@ -82,7 +82,7 @@
   <!-- 主按钮改成 <button>：它不再跳去 GitHub，而是「点一下就交上去」。
        .btn 是类选择器 ⇒ 样式不变；border/font-family/cursor 是 <button> 的 UA 默认值，
        在行里补上，免得按钮跟原来那个链接看起来不一样。 -->
-  <button class="btn mini" id="btnPing" type="button">自检链路</button>
+  <button class="btn mini" id="btnPing" type="button" disabled>自检链路</button>
   <button class="btn" id="submitBtn" type="button"
           style="border:0;font-family:inherit;cursor:pointer">交上去</button>
   <p class="hint center" id="submitHint">点「交上去」直接交（不用登录 GitHub）。</p>
@@ -103,6 +103,6 @@
 
 </main>
 <!-- 版本号：改了 app.js 就改这个数（浏览器/CDN 会缓存旧版） -->
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

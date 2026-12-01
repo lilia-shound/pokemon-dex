@@ -592,18 +592,27 @@
     const startedAt = Date.now();
     let resp = null;
     let text = '';
+    // ★ 自检**也要有超时窗口** —— 不然网络半死不活时按钮永远没反应，
+    //   她会以为按钮坏了。窗口跟投递一样（实测首包可能要 7~45 秒）。
+    const ctrl = new AbortController();
+    const timer = setTimeout(function () { ctrl.abort(); }, INGEST_TIMEOUT_MS);
     try {
       resp = await fetch(url, {
         method: 'POST',
         headers: { 'X-Dex-Token': state.ingest.token || '' },
+        signal: ctrl.signal,
       });
       text = await resp.text();
     } catch (e) {
+      clearTimeout(timer);
+      const timedOut = !!(e && e.name === 'AbortError');
       return {
-        ok: false, kind: 'network', elapsedMs: Date.now() - startedAt,
-        message: '链路不通（网络）· 先别交报告',
+        ok: false, kind: timedOut ? 'timeout' : 'network',
+        elapsedMs: Date.now() - startedAt,
+        message: (timedOut ? '链路不通（超时）' : '链路不通（网络）') + '· 先别交报告',
       };
     }
+    clearTimeout(timer);
     const elapsedMs = Date.now() - startedAt;
     if (!resp.ok) {
       const kind = (resp.status === 401 || resp.status === 403) ? 'auth'
@@ -853,6 +862,10 @@
     // 提交按钮：没有可交的天数时禁用（<button> 的原生禁用 + aria-disabled）
     const has = keys.length > 0;
     const submit = $('#submitBtn');
+    // ★ 自检按钮同样要等注册表 —— 通道配置没读到时它连「通道有没有开」都不知道，
+    //   点下去只会说「通道没开」⇒ 那是在骗她（真机验证时踩到过）。
+    var pingBtn = $('#btnPing');
+    if (pingBtn) pingBtn.disabled = !state.registryLoaded;
     if (submit) {
       // ★ 通道配置还没读到 ⇒ 按钮也置灰 —— 她一眼就知道「还没准备好」，
       //   不会以为功能没上线，也不会点出一个「已打开提交页」的老办法降级。

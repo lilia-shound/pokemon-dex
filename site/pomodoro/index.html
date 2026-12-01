@@ -57,7 +57,7 @@
         <div class="syncbox" id="syncBox"></div>
         <div class="row" style="gap:8px;margin-top:12px">
           <button class="btn mini" id="btnSync">同步到图鉴</button>
-          <button class="btn mini" id="btnPing" type="button">自检链路</button>
+          <button class="btn mini" id="btnPing" type="button" disabled>自检链路</button>
         </div>
         <div class="hint" id="syncHint"></div>
         <!-- 被剔掉的天（未来的日期 / 假日期 / 一次超过 30 天；有才显示，默认藏着） -->
@@ -194,6 +194,6 @@
 </div>
 
 <!-- 版本号：改了 app.js 就改这个数（浏览器/CDN 会缓存旧版） -->
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
