@@ -1,8 +1,9 @@
 /**
  * 训练家图鉴 · 免登录投递接收端（Cloudflare Worker）。
  *
- * 四个端点：
+ * 五个端点：
  *   POST /ingest   客户端交报告（X-Dex-Token）
+ *   POST /ping     客户端链路自检（X-Dex-Token；不进队列、不碰账本）
  *   GET  /pull     cron 拉队列（X-Dex-Admin）
  *   POST /ack      cron 确认已并账（X-Dex-Admin）
  *   GET  /health   排查用（不鉴权）
@@ -193,6 +194,26 @@ async function handleHealth(env) {
 }
 
 /**
+ * 链路自检：只回答「我还在吗」——**不进队列、不碰账本**。
+ *
+ * ★ 为什么要有它：她点完「同步到图鉴」只看到「已收」，账本还要等 cron
+ *   （最多 3 小时）才动 ⇒ 中间那段是静默的。自检让她 10 秒内就知道
+ *   「客户端 → 接收端」这一段通不通，不用先跑满 25 分钟。
+ * ★ KV 没绑也回 503 —— 那种部署事故要在自检时就暴露，别等真交报告才发现。
+ */
+async function handlePing(request, env) {
+  if (!env.INGEST_TOKEN || bearer(request, 'X-Dex-Token') !== env.INGEST_TOKEN) {
+    return json({ ok: false, error: '凭证不对' }, 401);
+  }
+  if (!kvBinding(env)) return json({ ok: false, error: '队列存储没绑定' }, 503);
+  return json({
+    ok: true,
+    serverTime: new Date().toISOString(),
+    source: 'pokemon-dex-ingest',
+  });
+}
+
+/**
  * 路由。★ `OPTIONS` 要在所有路径之前处理（预检不带路径语义）。
  *
  * ★ 整个函数体包在 try/catch 里 ⇒ **兜底 500（带 CORS 头）**：
@@ -207,6 +228,7 @@ export async function handleRequest(request, env) {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
     if (path === '/ingest' && request.method === 'POST') return await handleIngest(request, env);
+    if (path === '/ping' && request.method === 'POST') return await handlePing(request, env);
     if (path === '/pull' && request.method === 'GET') return await handlePull(request, env);
     if (path === '/ack' && request.method === 'POST') return await handleAck(request, env);
     if (path === '/health' && request.method === 'GET') return await handleHealth(env);

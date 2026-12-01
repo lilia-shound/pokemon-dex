@@ -97,6 +97,31 @@ async function call(req, env) {
   assert.strictEqual(env.INGEST_KV.map.size, 0);
 }
 
+// ── ping：链路自检（**不进队列、不碰账本**） ──────────────────
+{
+  const env = { ...ENV, INGEST_KV: fakeKV() };
+  const r = await call(post('/ping', {}, { 'X-Dex-Token': 'tok-ingest' }), env);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.data.ok, true);
+  assert.strictEqual(r.data.source, 'pokemon-dex-ingest');
+  assert.strictEqual(typeof r.data.serverTime, 'string');
+  // ★ 自检不许往队列里塞东西（否则会占掉 200 条上限里的位置）
+  assert.strictEqual(env.INGEST_KV.map.size, 0);
+}
+
+// ── ping：凭证不对 ⇒ 401 ───────────────────────────────────
+{
+  const env = { ...ENV, INGEST_KV: fakeKV() };
+  const r = await call(post('/ping', {}, { 'X-Dex-Token': 'wrong' }), env);
+  assert.strictEqual(r.status, 401);
+}
+
+// ── ping：KV 没绑 ⇒ 503（部署事故要在自检时就暴露） ──────────
+{
+  const r = await call(post('/ping', {}, { 'X-Dex-Token': 'tok-ingest' }), { ...ENV });
+  assert.strictEqual(r.status, 503);
+}
+
 // ── health / 未知接口 ────────────────────────────────────
 {
   const env = { ...ENV, INGEST_KV: fakeKV() };
