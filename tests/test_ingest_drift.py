@@ -66,6 +66,9 @@ SHARED_FUNCTIONS = [
     "todayCst",
     "filterReportDays",
     "flushMsg",
+    "pingLink",
+    "submitOkMsg",
+    "submitFailMsg",
 ]
 
 # 一个 JS 记号：字符串 / 注释 / 空白 / 其他

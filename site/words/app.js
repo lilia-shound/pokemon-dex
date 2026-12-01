@@ -621,7 +621,7 @@
   }
 
   /**
-   * 写一条**结果提示**（已记录 / 交不上去 / 补发了 N 条）。
+   * 写一条**结果提示**（已收进服务端 / 交不上去 / 补发了 N 条）。
    *
    * 这一页没有 toast() ⇒ 提示只能写进 #submitHint；
    * 而 #submitHint 也放「当前状态」的说明（没记数 / 源被停用 / 怎么交）⇒
@@ -636,9 +636,9 @@
   /**
    * 结果提示作废（状态说明回到前台），**并把整页重画一遍**。
    *
-   * ★ 必须重画，不能只清 state：只清 state 的话，页面上那句「已记录 ✓」
+   * ★ 必须重画，不能只清 state：只清 state 的话，页面上那句「已收进服务端 ✓」
    *   会一直挂到下一次重画为止 —— 她提交成功后点另一个日期，看到的还是
-   *   「已记录 ✓」，而那条提示其实已经过时了（她已经换到别的日子）。
+   *   「已收进服务端 ✓」，而那条提示其实已经过时了（她已经换到别的日子）。
    *
    * ★ 调用方**不用**再 render() —— 这里已经重画过了。
    */
@@ -658,6 +658,86 @@
     if (sent > 0) parts.push('补发了 ' + sent + ' 条');
     if (dropped > 0) parts.push('有 ' + dropped + ' 条服务端拒收，已丢弃');
     return parts.join('，');
+  }
+
+  /**
+   * 链路自检：问一声接收端「你还在吗」——**不进队列、不碰账本**。
+   *
+   * ★ 为什么要有它：交上去之后，账本要等 cron（最多 3 小时）才动 ⇒ 中间那段是静默的。
+   *   自检先证明「客户端 → 接收端」这一段通不通，别把时间浪费在跑满 25 分钟上。
+   * ★ 三页逐字相同（tests/test_ingest_drift.py 盯着）⇒ 措辞也放在这里。
+   * @returns {Promise<{ok: boolean, kind: string, message: string}>}
+   */
+  async function pingLink() {
+    if (!ingestAvailable()) {
+      return { ok: false, kind: 'off', message: '通道没开（走 GitHub 老办法），不用自检' };
+    }
+    let url = '';
+    try {
+      const u = new URL(String(state.ingest.url || ''));
+      u.pathname = '/ping';
+      url = u.toString();
+    } catch (e) {
+      return { ok: false, kind: 'client', message: '通道地址不对 · 先别交报告' };
+    }
+    const startedAt = Date.now();
+    let resp = null;
+    let text = '';
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'X-Dex-Token': state.ingest.token || '' },
+      });
+      text = await resp.text();
+    } catch (e) {
+      return {
+        ok: false, kind: 'network', elapsedMs: Date.now() - startedAt,
+        message: '链路不通（网络）· 先别交报告',
+      };
+    }
+    const elapsedMs = Date.now() - startedAt;
+    if (!resp.ok) {
+      const kind = (resp.status === 401 || resp.status === 403) ? 'auth'
+        : (resp.status === 429 ? 'busy'
+          : (resp.status >= 400 && resp.status < 500 ? 'client' : 'server'));
+      return {
+        ok: false, kind: kind, status: resp.status, elapsedMs: elapsedMs,
+        message: '链路不通（' + kind + '）· 先别交报告',
+      };
+    }
+    let serverTime = '';
+    try {
+      const d = JSON.parse(text || '{}');
+      serverTime = String(d.serverTime || '');
+    } catch (e) { /* 解析不了就当没有 —— 反正是通的 */ }
+    return {
+      ok: true, kind: 'ok', status: resp.status, elapsedMs: elapsedMs,
+      serverTime: serverTime, message: '链路通 ✓ 服务端收到',
+    };
+  }
+
+  /**
+   * 交上去之后的那句话：**说清「已收」与「已结算」是两件事**。
+   * @param {number} days 交上去的天数
+   * @param {string} receipt 回执（#xxxx · HH:MM）
+   * @returns {string}
+   */
+  function submitOkMsg(days, receipt) {
+    return '已收进服务端 ✓ ' + days + ' 天 · ' + (receipt || '') +
+      ' · 额度等下一轮结算（最多约 3 小时）';
+  }
+
+  /**
+   * 没交上去时的那句话：**她要知道量还在本机**（存住了 ⇒ 下次自动补发；没存住 ⇒ 走老办法）。
+   * @param {*} err 失败对象
+   * @param {boolean} saved 量有没有存进本机待发队列
+   * @returns {string}
+   */
+  function submitFailMsg(err, saved) {
+    const why = (err && err.message) ? err.message : '未知原因';
+    return '暂时交不上去（' + why + '）—— ' +
+      (saved ? '已存着，下次打开自动补发。'
+             : '没存住（这台设备的浏览器不让存），请用下面的「用 GitHub 提交（老办法）」交上去。');
   }
 
   /** 把上次没交上去的补发掉（页面打开时调一次）。 */
@@ -741,14 +821,12 @@
     INGESTING = true;
     try {
       const data = await postIngest(report);
-      setResult('已记录 ✓ ' + data.receipt);
+      setResult(submitOkMsg(Object.keys(days).length, data.receipt));
     } catch (err) {
       // ★ 存不进去的时候**不许说「已存着」** —— 那份报告是真的没了，
       //   她却会以为下次打开就会补上 ⇒ 只能请她走老办法。
       const saved = enqueueReport(report);
-      setResult('暂时交不上去（' + (err && err.message ? err.message : '未知原因') + '）—— ' +
-        (saved ? '已存着，下次打开自动补发。'
-               : '没存住（这台设备的浏览器不让存），请用下面的「用 GitHub 提交（老办法）」交上去。'));
+      setResult(submitFailMsg(err, saved));
     } finally {
       // ★ 成功、失败、异常都要清 —— 不清的话她再也点不动「交上去」了。
       INGESTING = false;
@@ -765,7 +843,7 @@
     /* 免登录投递通道 —— 一并挂出来，node 探针要能真跑这几段 */
     PENDING_KEY, INGEST_TIMEOUT_MS,
     pendingQueue, savePending, enqueueReport, shiftPending,
-    postIngest, ingestAvailable, flushPending, doSubmit,
+    postIngest, ingestAvailable, flushPending, doSubmit, pingLink,
     /* 日期与天数的把关 —— 探针要能真跑（也要跟服务端对拍） */
     isRealDate, todayCst, filterReportDays, flushMsg, reportDays,
     isIngesting: function () { return INGESTING; },
@@ -1035,7 +1113,7 @@
       btn.querySelector('.c').textContent = eff > 0 ? credit + ' 额度' : '没记';
       btn.onclick = () => {
         state.selected = k;
-        // ★ 换了一天 ⇒ 上一次「已记录」那条提示作废；
+        // ★ 换了一天 ⇒ 上一次「已收进服务端」那条提示作废；
         //   clearResult() 会把整页重画一遍（提示行、额度、周合计都跟着更新）。
         clearResult();
       };
@@ -1207,6 +1285,11 @@
       //   "Unhandled promise rejection"，页面看着像坏了。
       //   （doSubmit 内部已经把「交不上去」兜成提示了，这里只是最后一道保险。）
       doSubmit().catch(() => { /* 出不了什么岔子，别让控制台红 */ });
+    });
+    // ★ 自检链路：点一下就知道「能不能交上去」（不用先跑满 25 分钟）。
+    //   这一页没有 toast() ⇒ 结果写进提示行（setResult）。
+    $('#btnPing').addEventListener('click', () => {
+      pingLink().then((r) => { setResult(r.message); });
     });
   }
 

@@ -422,8 +422,10 @@ function syncApi(deps) {
       'var ingestAvailable = deps.ingestAvailable;', 'var S = deps.S;', 'var Store = deps.Store;',
       'var renderSync = deps.renderSync;', 'var buildIssueUrl = deps.buildIssueUrl;',
       'var buildReport = deps.buildReport;', 'var postIngest = deps.postIngest;',
+      // ★ submitOkMsg / submitFailMsg 直接用抠出来的原函数（它们不依赖任何外部变量）
     ].join('\n'),
-    QUEUE_FNS.concat([extractFunction('doSync')]),
+    QUEUE_FNS.concat([extractFunction('doSync'),
+                      extractFunction('submitOkMsg'), extractFunction('submitFailMsg')]),
     ['doSync', 'pendingQueue', 'getIngesting: function () { return INGESTING; }']
   )({
     window: win,
@@ -1391,6 +1393,42 @@ async function main() {
   ]);
   obs.hangingBody = hangResult;
 
+  /* ---- 链路自检：通 / 凭证不对 / 网络不通 / 通道没开 ---- */
+  reset();
+  api.state.ingest = { url: 'https://worker.example/ingest', token: 'tok-abc', enabled: true };
+  fetchImpl = function (url, opts) {
+    fetchCalls.push({ url: String(url), options: opts || {} });
+    return okResponse({ ok: true, serverTime: '2026-12-01T12:34:56.000Z' });
+  };
+  const pingOk = await api.pingLink();
+  obs.ping = {
+    ok: pingOk.ok, kind: pingOk.kind, message: pingOk.message,
+    url: fetchCalls.length ? fetchCalls[0].url : '',
+    token: fetchCalls.length ? (fetchCalls[0].options.headers || {})['X-Dex-Token'] : '',
+  };
+
+  reset();
+  api.state.ingest = { url: 'https://worker.example/ingest', token: 'bad', enabled: true };
+  fetchImpl = function () {
+    return Promise.resolve({
+      ok: false, status: 401,
+      text: function () { return Promise.resolve('{"ok":false,"error":"凭证不对"}'); },
+    });
+  };
+  const pingAuth = await api.pingLink();
+  obs.pingAuth = { ok: pingAuth.ok, kind: pingAuth.kind, message: pingAuth.message };
+
+  reset();
+  api.state.ingest = { url: 'https://worker.example/ingest', token: 'tok-abc', enabled: true };
+  fetchImpl = function () { throw new Error('连不上'); };
+  const pingNet = await api.pingLink();
+  obs.pingNet = { ok: pingNet.ok, kind: pingNet.kind, message: pingNet.message };
+
+  reset();
+  api.state.ingest = null;
+  const pingOff = await api.pingLink();
+  obs.pingOff = { ok: pingOff.ok, kind: pingOff.kind, message: pingOff.message };
+
   /* ---- ★ 「组」换算：1 组 = 10 个单词（百词斩按组说话，记数页按词记账） ---- */
   obs.wordCount = {
     plain: api.parseWordCount('137'),
@@ -1769,9 +1807,11 @@ class PomodoroIngestContractTest(unittest.TestCase):
         )
         # 页面本来就有 3 个 fetch（pokedex-lite.json / dex.json / sources.json），
         # 加了投递之后最多 4 个 —— **不许再多来一个注册表请求**
+        # ★ 第 5 个是「自检链路」的 ping（pingLink 里）—— 它**只在她点按钮时**才发，
+        #   页面加载时一个都不发（见 test_the_page_load_does_not_ping）。
         self.assertLessEqual(
             len(re.findall(r"fetch\(", self.js)),
-            4,
+            5,
             "番茄钟页的网络请求不该变多",
         )
 
@@ -1918,6 +1958,29 @@ class WordsIngestBehaviorTest(unittest.TestCase):
         self.assertEqual(wc.get("plain"), 137)
         self.assertEqual(wc.get("empty"), 0)
         self.assertEqual(wc.get("junk"), 0, "认不出来就是 0（不许瞎猜）")
+
+    # ---------------- 链路自检 ----------------
+
+    def test_the_self_check_reaches_the_server(self):
+        """★ 自检要真的打到接收端的 /ping，并带上凭证。"""
+        p = self.obs.get("ping") or {}
+        self.assertTrue(p.get("ok"), "自检应该成功：%r" % (p,))
+        self.assertEqual(p.get("kind"), "ok")
+        self.assertIn("链路通", p.get("message") or "")
+        self.assertEqual(p.get("url"), "https://worker.example/ping",
+                         "自检要打 /ping，不是 /ingest")
+        self.assertEqual(p.get("token"), "tok-abc", "自检要带凭证")
+
+    def test_the_self_check_says_why_it_failed(self):
+        """凭证不对 / 网络不通 / 通道没开 ⇒ 三种都说清楚，不静默。"""
+        auth = self.obs.get("pingAuth") or {}
+        self.assertFalse(auth.get("ok"))
+        self.assertEqual(auth.get("kind"), "auth")
+        self.assertIn("先别交报告", auth.get("message") or "")
+        net = self.obs.get("pingNet") or {}
+        self.assertEqual(net.get("kind"), "network")
+        off = self.obs.get("pingOff") or {}
+        self.assertEqual(off.get("kind"), "off")
 
     # ---------------- 队列 ----------------
 
@@ -2233,7 +2296,7 @@ class WordsIngestBehaviorTest(unittest.TestCase):
         self.assertTrue(old.get("hints"), "老办法要点一下提示（告诉她还要再点一下 Submit）")
 
     def test_the_new_way_posts_once_when_the_channel_is_on(self):
-        """通道开着 ⇒ 发一个 POST，成功就报「已记录」。"""
+        """通道开着 ⇒ 发一个 POST，成功就报「已收进服务端」。"""
         new = self.obs.get("newWay") or {}
         self.assertEqual(new.get("postCalls"), 1, "点一次「交上去」只该发一个 POST")
         self.assertEqual(
@@ -2244,8 +2307,8 @@ class WordsIngestBehaviorTest(unittest.TestCase):
         self.assertEqual(new.get("queue"), [], "成功了就不该留队列")
         self.assertFalse(new.get("ingesting"), "投递完要把「正在投递」的标志清掉")
         self.assertTrue(
-            any("已记录" in t for t in new.get("hints") or []),
-            "成功要原地提示「已记录」（现在的提示：%r）" % (new.get("hints"),),
+            any("已收进服务端" in t for t in new.get("hints") or []),
+            "成功要原地提示「已收进服务端」（现在的提示：%r）" % (new.get("hints"),),
         )
 
     def test_the_report_carries_the_clamped_days(self):
@@ -2352,10 +2415,11 @@ class WordsIngestContractTest(unittest.TestCase):
         )
         # 页面本来就有 1 个请求（sources.json），加了投递之后最多 2 个
         # —— **不许再多来一个注册表请求**
+        # ★ 第 3 个是「自检链路」的 ping（pingLink 里）—— 它**只在她点按钮时**才发。
         self.assertLessEqual(
             len(re.findall(r"fetch\(", self.js)),
-            2,
-            "背单词页的网络请求不该变多（只有 sources.json 一个 + 投递那一个）",
+            3,
+            "背单词页的网络请求不该变多（只有 sources.json 一个 + 投递那一个 + 自检一个）",
         )
 
     def test_the_page_keeps_the_github_way_as_a_fallback(self):
@@ -2523,10 +2587,10 @@ class WordsSubmitHintBrowserTest(unittest.TestCase):
     测三件零覆盖的事：
 
     1. **提示语按通道开关分** —— 通道关着点提交要说「已打开提交页…」（老办法），
-       通道开着点提交要说「已记录」⇒ 两种状态下的文案**必须不同**。
+       通道开着点提交要说「已收进服务端」⇒ 两种状态下的文案**必须不同**。
     2. **内容没变就不重写 DOM** —— 重画时提示节点不许被重建
        （重建会把「按下鼠标到松开」那一下点空）。
-    3. **结果提示不 lingering** —— 提交成功后换一天，那句「已记录 ✓」不许一直挂着。
+    3. **结果提示不 lingering** —— 提交成功后换一天，那句「已收进服务端 ✓」不许一直挂着。
 
     ★ 为什么不能只在 node 里测：这一页的 app.js 是 IIFE，node 探针顶不掉 DOM ⇒
       「点一下到底写出哪句话」「那个节点有没有被换掉」只能在真浏览器里看。
@@ -2679,7 +2743,7 @@ class WordsSubmitHintBrowserTest(unittest.TestCase):
     # -- 用例 -----------------------------------------------------------
 
     def test_the_submit_hint_differs_between_the_two_channels(self):
-        """★ 通道关着 ⇒「已打开提交页…」；通道开着 ⇒「已记录」—— 文案必须不同。
+        """★ 通道关着 ⇒「已打开提交页…」；通道开着 ⇒「已收进服务端」—— 文案必须不同。
 
         为什么：这是**两条完全不同的路**（老办法 vs 直投）⇒
         她看到的话必须不一样 —— 否则她不知道到底交没交上去。
@@ -2690,7 +2754,7 @@ class WordsSubmitHintBrowserTest(unittest.TestCase):
             "已打开提交页", off_text,
             "通道关着 ⇒ 要说「已打开提交页」（老办法还要再点一下 Submit）",
         )
-        self.assertIn("已记录", on_text, "通道开着 ⇒ 要说「已记录」")
+        self.assertIn("已收进服务端", on_text, "通道开着 ⇒ 要说「已收进服务端」")
         self.assertNotEqual(
             off_text, on_text,
             "两种通道状态下的提示文案必须不同（现在两句话一样：%r）" % (on_text,),
@@ -2784,7 +2848,7 @@ class WordsSubmitHintBrowserTest(unittest.TestCase):
         )
 
     def test_the_result_hint_does_not_linger_after_switching_day(self):
-        """提交成功后点另一个日期 ⇒「已记录 ✓」不许一直挂着。
+        """提交成功后点另一个日期 ⇒「已收进服务端 ✓」不许一直挂着。
 
         （只清 state 不重画的话，那句话会一直挂到下一次重画为止。）
         """
@@ -2795,7 +2859,7 @@ class WordsSubmitHintBrowserTest(unittest.TestCase):
             page.click("#submitBtn")
             self._wait_hint(
                 page,
-                "() => (document.querySelector('#submitHint').textContent || '').indexOf('已记录') >= 0",
+                "() => (document.querySelector('#submitHint').textContent || '').indexOf('已收进服务端') >= 0",
             )
             yesterday = self._shift_key(page, -1)
             page.click('.dcell[data-day="%s"]' % yesterday)
@@ -2811,8 +2875,8 @@ class WordsSubmitHintBrowserTest(unittest.TestCase):
         finally:
             page.close()
         self.assertNotIn(
-            "已记录", hint,
-            "换了一天之后「已记录 ✓」还挂着 —— 那是**过时**的提示（她已经换到别的日子）",
+            "已收进服务端", hint,
+            "换了一天之后「已收进服务端 ✓」还挂着 —— 那是**过时**的提示（她已经换到别的日子）",
         )
 
     def test_the_page_has_no_uncaught_error(self):
@@ -2822,7 +2886,7 @@ class WordsSubmitHintBrowserTest(unittest.TestCase):
         self.page.click("#submitBtn")
         self._wait_hint(
             self.page,
-            "() => (document.querySelector('#submitHint').textContent || '').indexOf('已记录') >= 0",
+            "() => (document.querySelector('#submitHint').textContent || '').indexOf('已收进服务端') >= 0",
         )
         self.page.click('#quick button[data-add="20"]')
         self.assertEqual(self.page_errors, [])
@@ -3696,7 +3760,7 @@ class KoreaderIngestBehaviorTest(unittest.TestCase):
         self.assertTrue(old.get("hints"), "老办法要点一下提示（告诉她还要再点一下 Submit）")
 
     def test_the_new_way_posts_once_when_the_channel_is_on(self):
-        """通道开着 ⇒ 发一个 POST，成功就报「已记录」。"""
+        """通道开着 ⇒ 发一个 POST，成功就报「已收进服务端」。"""
         new = self.obs.get("newWay") or {}
         self.assertEqual(new.get("postCalls"), 1, "点一次「交上去」只该发一个 POST")
         self.assertEqual(
@@ -3707,8 +3771,8 @@ class KoreaderIngestBehaviorTest(unittest.TestCase):
         self.assertEqual(new.get("queue"), [], "成功了就不该留队列")
         self.assertFalse(new.get("ingesting"), "投递完要把「正在投递」的标志清掉")
         self.assertTrue(
-            any("已记录" in t for t in new.get("hints") or []),
-            "成功要原地提示「已记录」（现在的提示：%r）" % (new.get("hints"),),
+            any("已收进服务端" in t for t in new.get("hints") or []),
+            "成功要原地提示「已收进服务端」（现在的提示：%r）" % (new.get("hints"),),
         )
 
     def test_the_report_carries_the_clamped_days(self):
@@ -3823,10 +3887,11 @@ class KoreaderIngestContractTest(unittest.TestCase):
         )
         # 页面本来就有 1 个请求（sources.json），加了投递之后最多 2 个
         # —— **不许再多来一个注册表请求**
+        # ★ 第 3 个是「自检链路」的 ping（pingLink 里）—— 它**只在她点按钮时**才发。
         self.assertLessEqual(
             len(re.findall(r"fetch\(", self.js)),
-            2,
-            "KOReader 落地页的网络请求不该变多（只有 sources.json 一个 + 投递那一个）",
+            3,
+            "KOReader 落地页的网络请求不该变多（只有 sources.json 一个 + 投递那一个 + 自检一个）",
         )
 
     def test_the_page_keeps_the_github_way_as_a_fallback(self):
@@ -4010,10 +4075,10 @@ class KoreaderSubmitHintBrowserTest(unittest.TestCase):
     测四件零覆盖的事：
 
     1. **提示语按通道开关分** —— 通道关着点提交要说「已打开提交页…」（老办法），
-       通道开着点提交要说「已记录」⇒ 两种状态下的文案**必须不同**。
+       通道开着点提交要说「已收进服务端」⇒ 两种状态下的文案**必须不同**。
     2. **内容没变就不重写 DOM** —— 重画时提示节点不许被换掉、内容不许被重写
        （重写会把「按下鼠标到松开」那一下点空）。
-    3. **结果提示不 lingering** —— 提交成功后补录一天，那句「已记录 ✓」不许一直挂着。
+    3. **结果提示不 lingering** —— 提交成功后补录一天，那句「已收进服务端 ✓」不许一直挂着。
     4. **页面打开时自动补发** —— 上次没交上去的，页面一开就补发掉。
 
     ★ 为什么不能只在 node 里测：这一页的 app.js 是 IIFE，node 探针顶不掉 DOM ⇒
@@ -4168,7 +4233,7 @@ class KoreaderSubmitHintBrowserTest(unittest.TestCase):
     # -- 用例 -----------------------------------------------------------
 
     def test_the_submit_hint_differs_between_the_two_channels(self):
-        """★ 通道关着 ⇒「已打开提交页…」；通道开着 ⇒「已记录」—— 文案必须不同。
+        """★ 通道关着 ⇒「已打开提交页…」；通道开着 ⇒「已收进服务端」—— 文案必须不同。
 
         为什么：这是**两条完全不同的路**（老办法 vs 直投）⇒
         她看到的话必须不一样 —— 否则她不知道到底交没交上去。
@@ -4179,7 +4244,7 @@ class KoreaderSubmitHintBrowserTest(unittest.TestCase):
             "已打开提交页", off_text,
             "通道关着 ⇒ 要说「已打开提交页」（老办法还要再点一下 Submit）",
         )
-        self.assertIn("已记录", on_text, "通道开着 ⇒ 要说「已记录」")
+        self.assertIn("已收进服务端", on_text, "通道开着 ⇒ 要说「已收进服务端」")
         self.assertNotEqual(
             off_text, on_text,
             "两种通道状态下的提示文案必须不同（现在两句话一样：%r）" % (on_text,),
@@ -4260,7 +4325,7 @@ class KoreaderSubmitHintBrowserTest(unittest.TestCase):
         )
 
     def test_the_result_hint_does_not_linger_after_adding_a_day(self):
-        """提交成功后补录一天 ⇒「已记录 ✓」不许一直挂着。
+        """提交成功后补录一天 ⇒「已收进服务端 ✓」不许一直挂着。
 
         （只清 state 不重画的话，那句话会一直挂到下一次重画为止。）
         """
@@ -4270,23 +4335,23 @@ class KoreaderSubmitHintBrowserTest(unittest.TestCase):
             page.click("#submitBtn")
             self._wait_hint(
                 page,
-                "() => (document.querySelector('#submitHint').textContent || '').indexOf('已记录') >= 0",
+                "() => (document.querySelector('#submitHint').textContent || '').indexOf('已收进服务端') >= 0",
             )
             # 补录一天（手动加一天）
             page.fill("#manualDate", "2026-11-19")
             page.fill("#manualMinutes", "30")
             page.click("#manualAdd")
-            # 等提示行不再说「已记录」
+            # 等提示行不再说「已收进服务端」
             self._wait_hint(
                 page,
-                "() => (document.querySelector('#submitHint').textContent || '').indexOf('已记录') < 0",
+                "() => (document.querySelector('#submitHint').textContent || '').indexOf('已收进服务端') < 0",
             )
             hint = self._hint(page)
         finally:
             page.close()
         self.assertNotIn(
-            "已记录", hint,
-            "补录了一天之后「已记录 ✓」还挂着 —— 那是**过时**的提示（她已经换了数）",
+            "已收进服务端", hint,
+            "补录了一天之后「已收进服务端 ✓」还挂着 —— 那是**过时**的提示（她已经换了数）",
         )
 
 
@@ -4373,7 +4438,7 @@ class KoreaderSubmitHintBrowserTest(unittest.TestCase):
         self.page.click("#submitBtn")
         self._wait_hint(
             self.page,
-            "() => (document.querySelector('#submitHint').textContent || '').indexOf('已记录') >= 0",
+            "() => (document.querySelector('#submitHint').textContent || '').indexOf('已收进服务端') >= 0",
         )
         self.page.fill("#manualDate", "2026-11-19")
         self.page.fill("#manualMinutes", "30")
@@ -4515,7 +4580,7 @@ class PomodoroIngestBrowserTest(unittest.TestCase):
 
     测两件她真的会碰到的事：
 
-    1. **交上去了** ⇒ 原地显示「已记录 N 天」（不是跳去 GitHub）；
+    1. **交上去了** ⇒ 原地显示「已收进服务端 N 天」（不是跳去 GitHub）；
     2. **交不上去** ⇒ 说清楚交不上去 + 报告**进待发队列**（下次打开自动补发），
        而且**老办法入口还在**（workers.dev 在国内抽风时她还有一条路）。
 
@@ -4599,13 +4664,13 @@ class PomodoroIngestBrowserTest(unittest.TestCase):
     # -- 用例 -----------------------------------------------------------
 
     def test_clicking_sync_posts_the_report_and_says_it_is_recorded(self):
-        """★ 交上去了 ⇒ 一个 POST 出去 + 原地显示「已记录」。"""
+        """★ 交上去了 ⇒ 一个 POST 出去 + 原地显示「已收进服务端」。"""
         page, posted = self._open(ingest_status=200)
         try:
             today = page.evaluate("() => todayStr()")
             page.click("#btnSync")
             page.wait_for_function(
-                "() => ((document.querySelector('#toast') || {}).textContent || '').includes('已记录')",
+                "() => ((document.querySelector('#toast') || {}).textContent || '').includes('已收进服务端')",
                 timeout=30000)
             toast_text = self._toast(page)
         finally:
@@ -4617,7 +4682,7 @@ class PomodoroIngestBrowserTest(unittest.TestCase):
         self.assertEqual(body.get("source"), "pom")
         self.assertIn(today, body.get("days", {}), "报告里要有今天那一天")
         self.assertEqual(body["days"][today], 25, "报告里今天的分钟数不对")
-        self.assertIn("已记录", toast_text, "她看到的提示不是「已记录」：%r" % (toast_text,))
+        self.assertIn("已收进服务端", toast_text, "她看到的提示不是「已收进服务端」：%r" % (toast_text,))
 
     def test_a_failing_post_is_queued_and_the_old_way_is_still_offered(self):
         """★ 交不上去 ⇒ 说清楚 + **报告进待发队列** + 老办法入口还在。"""

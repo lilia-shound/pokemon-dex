@@ -950,6 +950,86 @@ function flushMsg(sent, dropped) {
   return parts.join('，');
 }
 
+/**
+ * 链路自检：问一声接收端「你还在吗」——**不进队列、不碰账本**。
+ *
+ * ★ 为什么要有它：交上去之后，账本要等 cron（最多 3 小时）才动 ⇒ 中间那段是静默的。
+ *   自检先证明「客户端 → 接收端」这一段通不通，别把时间浪费在跑满 25 分钟上。
+ * ★ 三页逐字相同（tests/test_ingest_drift.py 盯着）⇒ 措辞也放在这里。
+ * @returns {Promise<{ok: boolean, kind: string, message: string}>}
+ */
+async function pingLink() {
+  if (!ingestAvailable()) {
+    return { ok: false, kind: 'off', message: '通道没开（走 GitHub 老办法），不用自检' };
+  }
+  let url = '';
+  try {
+    const u = new URL(String(INGEST.url || ''));
+    u.pathname = '/ping';
+    url = u.toString();
+  } catch (e) {
+    return { ok: false, kind: 'client', message: '通道地址不对 · 先别交报告' };
+  }
+  const startedAt = Date.now();
+  let resp = null;
+  let text = '';
+  try {
+    resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'X-Dex-Token': INGEST.token || '' },
+    });
+    text = await resp.text();
+  } catch (e) {
+    return {
+      ok: false, kind: 'network', elapsedMs: Date.now() - startedAt,
+      message: '链路不通（网络）· 先别交报告',
+    };
+  }
+  const elapsedMs = Date.now() - startedAt;
+  if (!resp.ok) {
+    const kind = (resp.status === 401 || resp.status === 403) ? 'auth'
+      : (resp.status === 429 ? 'busy'
+        : (resp.status >= 400 && resp.status < 500 ? 'client' : 'server'));
+    return {
+      ok: false, kind: kind, status: resp.status, elapsedMs: elapsedMs,
+      message: '链路不通（' + kind + '）· 先别交报告',
+    };
+  }
+  let serverTime = '';
+  try {
+    const d = JSON.parse(text || '{}');
+    serverTime = String(d.serverTime || '');
+  } catch (e) { /* 解析不了就当没有 —— 反正是通的 */ }
+  return {
+    ok: true, kind: 'ok', status: resp.status, elapsedMs: elapsedMs,
+    serverTime: serverTime, message: '链路通 ✓ 服务端收到',
+  };
+}
+
+/**
+ * 交上去之后的那句话：**说清「已收」与「已结算」是两件事**。
+ * @param {number} days 交上去的天数
+ * @param {string} receipt 回执（#xxxx · HH:MM）
+ * @returns {string}
+ */
+function submitOkMsg(days, receipt) {
+  return '已收进服务端 ✓ ' + days + ' 天 · ' + (receipt || '') +
+    ' · 额度等下一轮结算（最多约 3 小时）';
+}
+
+/**
+ * 没交上去时的那句话：**她要知道量还在本机**（存住了 ⇒ 下次自动补发；没存住 ⇒ 走老办法）。
+ * @param {*} err 失败对象
+ * @param {boolean} saved 量有没有存进本机待发队列
+ * @returns {string}
+ */
+function submitFailMsg(err, saved) {
+  const why = (err && err.message) ? err.message : '未知原因';
+  return '暂时交不上去（' + why + '）—— ' +
+    (saved ? '已存着，下次打开自动补发。'
+           : '没存住（这台设备的浏览器不让存），请用下面的「用 GitHub 提交（老办法）」交上去。');
+}
+
 /** 把上次没交上去的补发掉（页面打开时调一次）。 */
 async function flushPending() {
   if (!ingestAvailable()) return;      // 通道没开 ⇒ 没有可补的（也别把它越攒越多）
@@ -1013,6 +1093,8 @@ function renderSync() {
     const cs = new Date(at.getTime() + 8 * 3600 * 1000);
     html += '<br><span class="lit">上次同步：' +
       (cs.getUTCMonth() + 1) + '-' + pad(cs.getUTCDate()) + ' ' + pad(cs.getUTCHours()) + ':' + pad(cs.getUTCMinutes()) + '</span>';
+    html += '<br><span class="lit">今天的 ' + t.minutes + ' 分钟 = <b>' + credits +
+      '</b> 个额度（已交上去 ✓）· 掉一只要凑满 2 个额度</span>';
   }
   box.innerHTML = html;
   // ★ 被剔掉的天（未来的日期 / 假日期 / 一次超过 30 天）—— **必须说明，不许静默丢**
@@ -1092,14 +1174,12 @@ function doSync() {
     S().syncedDays = Object.keys(days);
     Store.write();
     renderSync();
-    toast('已记录 ' + Object.keys(days).length + ' 天 · ' + data.receipt, 4200);
+    toast(submitOkMsg(Object.keys(days).length, data.receipt), 4600);
   }).catch(function (err) {
     // ★ 存不进去的时候**不许说「已存着」** —— 那份报告是真的没了，
     //   她却会以为下次打开就会补上 ⇒ 只能请她走老办法。
     const saved = enqueueReport(report);
-    setResult('暂时交不上去（' + (err && err.message ? err.message : '未知原因') + '）—— ' +
-      (saved ? '已存着，下次打开自动补发。'
-             : '没存住（这台设备的浏览器不让存），请用下面的「用 GitHub 提交（老办法）」交上去。'));
+    setResult(submitFailMsg(err, saved));
   }).finally(function () {
     // ★ 成功、失败、异常都要清 —— 不清的话她再也点不动同步了。
     INGESTING = false;
@@ -1234,6 +1314,11 @@ function bindMain() {
   };
   $('#sumOk').onclick = () => $('#mSum').classList.remove('on');
   $('#btnSync').onclick = doSync;
+  $('#btnPing').onclick = function () {
+    pingLink().then(function (r) {
+      toast(r.message, 4200);
+    });
+  };
   $('#taskInput').oninput = () => { $('#taskTxt').textContent = $('#taskInput').value.trim(); };
   $('#btnExport').onclick = () => {
     const blob = new Blob([JSON.stringify(Store.st, null, 2)], { type: 'application/json' });
@@ -1279,7 +1364,7 @@ function registerSW() {
   // ★ 版本号：**改了 sw.js 就改这个数** ——
   //   SW 脚本本身走 HTTP 缓存 ⇒ 不换 URL 的话浏览器可能一直用旧的那份
   //   （缓存名是 pomodoro-shell-v3，里面的 app.js?v=2 也要跟 index.html 一致）。
-  navigator.serviceWorker.register('sw.js?v=3').catch(() => { /* 装不上也不影响用 */ });
+  navigator.serviceWorker.register('sw.js?v=4').catch(() => { /* 装不上也不影响用 */ });
 }
 
 /* ---------- 启动 ---------- */
