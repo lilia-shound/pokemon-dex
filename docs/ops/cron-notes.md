@@ -253,3 +253,12 @@ DEX_PATH=/tmp/dex-copy.json python3 scripts/collect_worker.py
 - 想改容差大小：只动 `data/sources.json` 那个数（60 → 90 就能连 11-29 一起救回来），**代码不用改**。
 - `data/dex.json` 的 `form` 字段（形态推进由 `award.py` 自己算，幂等）。
 - 不要再跑 `--migrate-only`（只该在迁移当天跑一次，跑多了会把当天的读数清零）。
+
+## ★ 沙箱到 GitHub 的连通性（2026-12-01 实测）
+
+- **默认参数的 `git clone` 连挂 3 次**：`curl 16 Error in the HTTP2 framing layer` /
+  `gnutls_handshake() failed` / `GnuTLS recv error (-110)` —— 同一个仓库 00:24 那轮还好好的。
+- **换 HTTP/1.1 一次就成**（2026-12-01 12:17 那轮）：
+  `git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 clone --depth 1 https://github.com/lilia-shound/pokemon-dex.git /workspace/pokemon-reading-dex`
+- ⇒ **默认参数连挂 2 次以上就换 HTTP/1.1**，别把重试额度耗光（这是网络抖动，不是代码问题，别改代码）。
+- 判据仍是 `scripts/award.py` 在不在，不是目录在不在。

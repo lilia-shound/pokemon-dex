@@ -12,7 +12,10 @@
 - 默认 30 秒超时会把 clone 打断。跑 clone 时给足时间（bash timeout 300 秒以上），并加 `--depth 1`。
 - 被打断会留下半成品目录（有 .git/site/tests，没有 scripts/）。`rm -rf` 偶尔报 "Directory not empty"，重试 1-3 次就删得掉，别换路径。
 - 判据是 `scripts/award.py` 在不在，不是目录在不在。
-- **沙箱到 GitHub 的 TLS 握手不稳定**，clone/push 可能报 `GnuTLS recv error (-110)` / `gnutls_handshake() failed` —— 这是网络抖动不是代码问题，重试 1-3 次（间隔 5 秒）通常就成了。别因此改代码。
+- **沙箱到 GitHub 的 TLS 握手不稳定**，clone/push 可能报 `GnuTLS recv error (-110)` / `gnutls_handshake() failed` / `curl 16 Error in the HTTP2 framing layer` —— 这是网络抖动不是代码问题，重试 1-3 次（间隔 5 秒）通常就成了。别因此改代码。
+- ★ **2026-12-01 12:17 那轮：默认参数重试 3 次全挂**（HTTP2 framing error / TLS non-properly terminated），**换 HTTP/1.1 一次就成**：
+  `git -c http.version=HTTP/1.1 -c http.postBuffer=524288000 clone --depth 1 https://github.com/lilia-shound/pokemon-dex.git /workspace/pokemon-reading-dex`
+  ⇒ **默认参数连挂 2 次以上就直接换 HTTP/1.1**，别把 3 次重试额度耗光。
 克隆后 `cd /workspace/pokemon-reading-dex && git log --oneline -1` 确认有代码。
 
 **判定步骤**：
