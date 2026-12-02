@@ -212,16 +212,33 @@
       "form": "0385",
       "chain": "基拉祈",
       "evolutionStage": 0
+    },
+    {
+      "id": "0495",
+      "nameZh": "藤藤蛇",
+      "shiny": false,
+      "at": "2026-12-02T15:18:57.653676+08:00",
+      "date": "2026-12-02",
+      "sources": [
+        "weread",
+        "pom"
+      ],
+      "form": "0495",
+      "chain": "藤藤蛇",
+      "evolutionStage": 0
     }
   ],
-  "streak": 2,
-  "lastAwardDate": "2026-12-01",
+  "streak": 3,
+  "lastAwardDate": "2026-12-02",
   "today": {
     "date": "2026-12-02",
-    "seconds": 0,
+    "seconds": 1700,
     "threshold": 1740,
-    "sources": {},
-    "credit": 0,
+    "sources": {
+      "pom": 25,
+      "weread": 1700
+    },
+    "credit": 2,
     "perAward": 2
   },
   "ledger": {
@@ -282,6 +299,10 @@
     },
     "2026-12-01": {
       "weread": 3731
+    },
+    "2026-12-02": {
+      "pom": 25,
+      "weread": 1700
     }
   },
   "chains": {
@@ -324,7 +345,11 @@
     "基拉祈": {
       "firstDate": "2026-12-01",
       "lastShinyDate": null
+    },
+    "藤藤蛇": {
+      "firstDate": "2026-12-02",
+      "lastShinyDate": null
     }
   },
-  "updatedAt": "2026-12-02T00:19:44.790754+08:00"
+  "updatedAt": "2026-12-02T15:18:57.653676+08:00"
 }
