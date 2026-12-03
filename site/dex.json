@@ -244,13 +244,11 @@
   "streak": 4,
   "lastAwardDate": "2026-12-03",
   "today": {
-    "date": "2026-12-03",
-    "seconds": 3548,
+    "date": "2026-12-04",
+    "seconds": 0,
     "threshold": 1740,
-    "sources": {
-      "weread": 3548
-    },
-    "credit": 4,
+    "sources": {},
+    "credit": 0,
     "perAward": 2
   },
   "ledger": {
