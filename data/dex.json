@@ -226,19 +226,31 @@
       "form": "0495",
       "chain": "藤藤蛇",
       "evolutionStage": 0
+    },
+    {
+      "id": "0445",
+      "nameZh": "烈咬陆鲨",
+      "shiny": false,
+      "at": "2026-12-03T22:33:26.998723+08:00",
+      "date": "2026-12-03",
+      "sources": [
+        "weread"
+      ],
+      "form": "0445",
+      "chain": "圆陆鲨",
+      "evolutionStage": 2
     }
   ],
-  "streak": 3,
-  "lastAwardDate": "2026-12-02",
+  "streak": 4,
+  "lastAwardDate": "2026-12-03",
   "today": {
-    "date": "2026-12-02",
-    "seconds": 1700,
+    "date": "2026-12-03",
+    "seconds": 3548,
     "threshold": 1740,
     "sources": {
-      "pom": 25,
-      "weread": 1700
+      "weread": 3548
     },
-    "credit": 2,
+    "credit": 4,
     "perAward": 2
   },
   "ledger": {
@@ -303,6 +315,9 @@
     "2026-12-02": {
       "pom": 25,
       "weread": 1700
+    },
+    "2026-12-03": {
+      "weread": 3548
     }
   },
   "chains": {
@@ -349,7 +364,11 @@
     "藤藤蛇": {
       "firstDate": "2026-12-02",
       "lastShinyDate": null
+    },
+    "圆陆鲨": {
+      "firstDate": "2026-12-03",
+      "lastShinyDate": null
     }
   },
-  "updatedAt": "2026-12-02T15:18:57.653676+08:00"
+  "updatedAt": "2026-12-03T22:33:26.998723+08:00"
 }
