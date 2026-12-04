@@ -263,6 +263,25 @@ DEX_PATH=/tmp/dex-copy.json python3 scripts/collect_worker.py
 - ⇒ **默认参数连挂 2 次以上就换 HTTP/1.1**，别把重试额度耗光（这是网络抖动，不是代码问题，别改代码）。
 - 判据仍是 `scripts/award.py` 在不在，不是目录在不在。
 
+### ★ 补遗（2026-12-04 实测）：光换 HTTP/1.1 还是不够，要同时降 TLS 版本
+
+- 12-04 那轮默认参数连挂 3 次（`gnutls_handshake() failed` ×2、`GnuTLS recv error (-110)`）；
+  **只设 `http.version=HTTP/1.1` 仍然连挂**（`git ls-remote` 报 `curl 16 Error in the HTTP2 framing layer`）。
+- **真正管用的是 `http.sslVersion=tlsv1.2`** —— 加上它之后第一次就成：
+  ```bash
+  mkdir -p /workspace/.home && export HOME=/workspace/.home
+  git config --global http.sslVersion tlsv1.2
+  git config --global http.sslVerify false
+  git config --global http.version HTTP/1.1
+  GIT_SSL_NO_VERIFY=1 git -c http.sslVersion=tlsv1.2 clone --depth 1 \
+    https://github.com/lilia-shound/pokemon-dex.git /workspace/pokemon-reading-dex
+  ```
+- ⇒ **2026-12-01 那条「换 HTTP/1.1 一次就成」要改成「换 HTTP/1.1 + 降 TLS 到 tlsv1.2」**：
+  只换 HTTP/1.1 未必够，`sslVersion=tlsv1.2` 才是这台上 git 的稳定解。
+  （这台机器的 git 2.39 **只编了 gnutls 后端** —— `http.sslBackend=openssl` 会报 `Unsupported SSL backend`，没有别的后端可选。）
+- ★ **`/tmp` 在两次 bash 调用之间不保留**（只有 `/workspace` 保留）⇒ 别把 clone 放 `/tmp` 再 `mv` 过来。
+- `deploy.sh` 推 main 时第 1 次失败、第 2 次成功 ⇒ **它自带的重试够用，别改代码**。
+
 ## ★ 链路自检端点（2026-12-01）
 
 `POST https://pokemon-dex-ingest.pages.dev/ping`（`X-Dex-Token`）：
