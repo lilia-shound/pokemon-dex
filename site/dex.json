@@ -239,16 +239,31 @@
       "form": "0445",
       "chain": "圆陆鲨",
       "evolutionStage": 2
+    },
+    {
+      "id": "0536",
+      "nameZh": "蓝蟾蜍",
+      "shiny": false,
+      "at": "2026-12-04T23:52:49.839538+08:00",
+      "date": "2026-12-04",
+      "sources": [
+        "weread"
+      ],
+      "form": "0536",
+      "chain": "圆蝌蚪",
+      "evolutionStage": 1
     }
   ],
-  "streak": 4,
-  "lastAwardDate": "2026-12-03",
+  "streak": 5,
+  "lastAwardDate": "2026-12-04",
   "today": {
     "date": "2026-12-04",
-    "seconds": 0,
+    "seconds": 3309,
     "threshold": 1740,
-    "sources": {},
-    "credit": 0,
+    "sources": {
+      "weread": 3309
+    },
+    "credit": 3,
     "perAward": 2
   },
   "ledger": {
@@ -316,6 +331,9 @@
     },
     "2026-12-03": {
       "weread": 3548
+    },
+    "2026-12-04": {
+      "weread": 3309
     }
   },
   "chains": {
@@ -366,7 +384,11 @@
     "圆陆鲨": {
       "firstDate": "2026-12-03",
       "lastShinyDate": null
+    },
+    "圆蝌蚪": {
+      "firstDate": "2026-12-04",
+      "lastShinyDate": null
     }
   },
-  "updatedAt": "2026-12-03T22:33:26.998723+08:00"
+  "updatedAt": "2026-12-04T23:52:49.839538+08:00"
 }
