@@ -265,16 +265,31 @@
       "form": "0796",
       "chain": "电束木",
       "evolutionStage": 0
+    },
+    {
+      "id": "0925",
+      "nameZh": "一家鼠",
+      "shiny": false,
+      "at": "2026-12-06T23:41:21.741730+08:00",
+      "date": "2026-12-06",
+      "sources": [
+        "weread"
+      ],
+      "form": "0925",
+      "chain": "一对鼠",
+      "evolutionStage": 1
     }
   ],
-  "streak": 6,
-  "lastAwardDate": "2026-12-05",
+  "streak": 7,
+  "lastAwardDate": "2026-12-06",
   "today": {
     "date": "2026-12-06",
-    "seconds": 0,
+    "seconds": 2163,
     "threshold": 1740,
-    "sources": {},
-    "credit": 0,
+    "sources": {
+      "weread": 2163
+    },
+    "credit": 2,
     "perAward": 2
   },
   "ledger": {
@@ -348,6 +363,9 @@
     },
     "2026-12-05": {
       "weread": 3570
+    },
+    "2026-12-06": {
+      "weread": 2163
     }
   },
   "chains": {
@@ -406,7 +424,11 @@
     "电束木": {
       "firstDate": "2026-12-05",
       "lastShinyDate": null
+    },
+    "一对鼠": {
+      "firstDate": "2026-12-06",
+      "lastShinyDate": null
     }
   },
-  "updatedAt": "2026-12-05T22:39:39.940734+08:00"
+  "updatedAt": "2026-12-06T23:47:19.966085+08:00"
 }
