@@ -54,7 +54,9 @@ EOF
 fi
 
 for attempt in 1 2 3 4 5; do
-  if git push "$PUSH_URL" HEAD:main; then break; fi
+  # ★ 必须加 timeout：沙箱的 TLS 栈有时候会在推送**已经成功之后**挂住不退出
+  #   （实测：远端已收到，git 进程就是不结束）⇒ 不加 timeout，cron 那一轮会一直挂着。
+  if timeout 120 git push "$PUSH_URL" HEAD:main; then break; fi
   echo "      第 ${attempt} 次推送失败，重试…"
   sleep 7
   [ "$attempt" = "5" ] && { echo "[失败] main 推送失败"; exit 1; }
@@ -155,7 +157,7 @@ PLUGIN_INDEX_HTML
   git -c user.name="Mavis" -c user.email="mavis@local" commit -q -m "chore: 图鉴站 $(date -u +%FT%TZ)"
 )
 for attempt in 1 2 3 4 5; do
-  if (cd "$WT" && git push --force "$PUSH_URL" HEAD:gh-pages); then break; fi
+  if (cd "$WT" && timeout 120 git push --force "$PUSH_URL" HEAD:gh-pages); then break; fi
   echo "      第 ${attempt} 次推送失败，重试…"
   sleep 7
   [ "$attempt" = "5" ] && { echo "[失败] gh-pages 推送失败"; exit 1; }
