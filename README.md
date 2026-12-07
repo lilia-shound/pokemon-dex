@@ -47,10 +47,12 @@ KOReader（Kindle / Android）
 **真正的执行者是 Mavis 的 cron 任务**，不是 GitHub Actions。
 
 - 📄 **cron 的运维口径（schedule、两条通道、排查方法）⇒ 见 [`docs/ops/cron-notes.md`](docs/ops/cron-notes.md)`**。
-  ✅ **cron 恢复成每 3 小时一次（`17 */3 * * *`），而且改成「每轮一个新会话」** ——
+  ✅ **cron 现在是每天 4 轮（`17 9,14,20,23 * * *`），而且每轮一个新会话** ——
   2026-11-26 中午它因为**常驻会话**（每轮都要把 67 万 token 的历史重带一遍，一天 8 轮 ≈ 540 万 token/天）
   把额度烧光、连续失败 5 次被平台自动暂停了。现在每轮只带约 2 万 token（提示词本身就是完整口径），
-  额度撑得住。★ 这条改动记在 [`docs/ops/cron-notes.md`](docs/ops/cron-notes.md) 里。
+  额度撑得住。★ 2026-12-07 又从 8 轮降到 4 轮：微信读书延迟上报，**23:17 那轮**才捞得到当天的量
+  （兜底 = 次日 09:17 补发，不会漏）。
+  ★ 这条改动记在 [`docs/ops/cron-notes.md`](docs/ops/cron-notes.md) 里。
 - `WEREAD_API_KEY` 配在 **Mavis cron 的环境里**，**不在** Actions secrets
   （本仓库的 Actions secrets 实测是 0 个）。
 - `.github/workflows/daily-award.yml` 只是**备用**执行器，而且**只在手动触发时跑**
