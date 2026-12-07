@@ -185,4 +185,16 @@ def merge_with_remote(local: dict, token: str | None = None, repo: str = DEFAULT
     if remote is None:
         return local, ["[守卫] " + note]
     merged, notes = merge_remote_state(local, remote)
+    # ★ 一定要说一句「对过账了」：静默分不清「守卫没跑」和「跑完什么也没发生」
+    #   （这个项目吃过太多静默的亏）。这里报两边的只数，一眼看出有没有落后。
+    local_n = len(local.get("collected") or [])
+    remote_n = len(remote.get("collected") or [])
+    if local_n == remote_n:
+        tail = "（一致）"
+    elif local_n > remote_n:
+        tail = "（本地领先，还没推，正常）"
+    else:
+        tail = "（远端领先，本地已补齐）"
+    notes = notes + ["[守卫] 已与远端 main 对账：本地 %d 只 / 远端 %d 只%s"
+                     % (local_n, remote_n, tail)]
     return merged, notes

@@ -1152,3 +1152,22 @@ Expected: `21 7 2026-12-06`（或更新值）—— 与本地账本一致
   `build_broken_email(lost, broken_day, per_award) -> (str, str)` —— 各处引用一致。
 - **日期硬编码**：Task 3 的测试里用的 2026-12-01~12-09 是**被测算法的输入数据**（相对关系固定），
   不是「今天」⇒ 不会随日期推移而失败；凡是依赖「今天」的断言都没有。
+
+## 执行记录（2026-12-07 实跑后补的三条，与计划原文的偏离）
+
+1. **加了 `DEX_GUARD=off` 环境变量开关**（计划里漏了）：守卫会真的连 GitHub、把**真实账本**
+   并进测试的临时账本 ⇒ `test_award_flow` 等三个文件的断言全乱、套件从 0.5s 变 6.8s。
+   修法：`tests/__init__.py` 里 `os.environ.setdefault("DEX_GUARD", "off")`（测试默认关），
+   测守卫的用例自己用 `mock.patch.dict(os.environ, {"DEX_GUARD": "on"})` 打开。
+   `award.py` 的条件：`if guard_on and not args.no_guard`。
+2. **守卫必须说一句话**（计划里没有）：静默分不清「守卫没跑」和「跑完什么也没发生」——
+   这个项目吃过太多静默的亏（同「[通知] 无」≠ 未配置）。
+   ⇒ 每次对账都追加一行「[守卫] 已与远端 main 对账：本地 N 只 / 远端 M 只（一致 / 本地领先 / 远端领先）」。
+3. **追加测试块必须放在 `if __name__ == "__main__": unittest.main()` 之前**：
+   追加在后面的话，模块执行到 `unittest.main()` 时新类还没定义 ⇒ 新用例**静默不跑**
+   （表现为「跑出来还是 12 条，全绿」——比红灯更坏的假绿）。
+
+其它数字修正：Task 1 的用例数是 **12** 条（计划写的 14）；Task 2 加完后守卫文件共 **19** 条；
+Task 3 后 `test_notify` 共 **57** 条；整套 **989 条全绿、零 skip**
+（零 skip 的前提是补上 fengari（`npm install`）与素材缓存
+（`git clone --depth 1 --filter=blob:none --sparse 42arch/pokemon-dataset-zh` + `git sparse-checkout set data/pokemon`））。

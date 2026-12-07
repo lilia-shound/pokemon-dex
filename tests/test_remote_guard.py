@@ -180,6 +180,15 @@ class FetchRemoteStateTest(unittest.TestCase):
 
 
 class MergeWithRemoteTest(unittest.TestCase):
+    def test_it_says_it_did_the_check(self):
+        """★ 静默分不清「没跑」和「跑完没事」⇒ 必须有一句对账结论。"""
+        body = json.dumps({"collected": [{"id": "0536", "date": "2026-12-04"}]})
+        opener = lambda req, timeout=None: FakeResponse(body.encode("utf-8"))
+        local = {"collected": [{"id": "0536", "date": "2026-12-04"}]}
+        merged, notes = rg.merge_with_remote(local, token="tok", opener=opener)
+        self.assertTrue(any("已与远端 main 对账" in n for n in notes), notes)
+        self.assertTrue(any("一致" in n for n in notes), notes)
+
     def test_fetch_failure_leaves_state_untouched(self):
         """★ fail-open：拉不到远端就**原样返回**，只带一行说明。"""
         local = {"collected": [{"id": "0536", "date": "2026-12-04"}], "streak": 3}
