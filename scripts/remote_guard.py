@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""远端单调守卫：发奖前把远端 main 上的账本并进本地（**合并，不是中止**）。
+
+**为什么需要它**（2026-12-06 的幽灵「迷你冰」）：
+`award.py` 判断「那天发过奖没」用的是**本地** `data/dex.json` 的 `collected`。
+本地账本一旦回退（拿过期 ref 去 reset、或别的窗口推了新的 main），
+它就会给**同一天再抽一只** —— 她收到一封「收服了 2 只」的邮件，其中一只是假的。
+
+**判定（按日期逐日比）**：
+- 远端有、本地无 ⇒ 本地落后 ⇒ 把远端那条补进来（那天自然不会重复发奖）
+- 同一天两边是**不同的一只** ⇒ 冲突 ⇒ **以远端为准**（远端是部署过的那份）
+- 远端没有、本地有 ⇒ 本地超前（刚发还没推）⇒ **放行**
+
+**为什么不中止**：中止会让整个结算停摆，而账本落后是**能自动修**的。
+「远端为准」也不会误伤 —— 远端就是 main（部署过的那份）。
+
+**只改 collected / ledger / chains 三个字段** —— streak / today / lastAwardDate
+一律由 `build_state()` 依据合并后的 collected 重算（抄远端会把今天的读数覆盖掉）。
+
+**幂等**：同一个远端账本合并两次，结果完全一样。
+
+本模块不碰网络的部分是纯函数，好测；网络那部分在 `fetch_remote_state`。
+"""
+
+from __future__ import annotations
+
+
+def _by_date(collected) -> dict[str, set[str]]:
+    """把 collected 摊成 {日期: {编号, …}}。缺 date / id 的条目不参与比对。"""
+    out: dict[str, set[str]] = {}
+    for c in collected or []:
+        if not isinstance(c, dict):
+            continue
+        day = str(c.get("date") or "")
+        pid = str(c.get("id") or "")
+        if not day or not pid:
+            continue
+        out.setdefault(day, set()).add(pid)
+    return out
+
+
+def _to_int(v, default: int = 0) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def merge_collected(local_collected, remote_collected) -> tuple[list, list[str]]:
+    """按日期合并两边的 collected。返回 (合并后的列表, 说明行)。
+
+    **只做加法与替换** —— 绝不删除「远端没有、本地有」的条目（本地超前是正常的）。
+    """
+    local = [dict(c) for c in (local_collected or []) if isinstance(c, dict)]
+    remote = [dict(c) for c in (remote_collected or []) if isinstance(c, dict)]
+    l_by_day = _by_date(local)
+    r_by_day = _by_date(remote)
+    remote_by_key = {(str(c.get("date")), str(c.get("id"))): c for c in remote}
+    notes: list[str] = []
+
+    for day in sorted(r_by_day):
+        r_ids = r_by_day[day]
+        l_ids = l_by_day.get(day, set())
+        conflict = l_ids - r_ids      # 本地多出来的（可能是幽灵）
+        missing = r_ids - l_ids       # 远端多出来的（本地落后）
+        if conflict:
+            local = [c for c in local
+                     if not (str(c.get("date")) == day and str(c.get("id")) in conflict)]
+            notes.append("[守卫] 同一天冲突，以远端为准：丢弃本地 %s（%s）"
+                         % ("、".join(sorted(conflict)), day))
+        if missing:
+            for pid in sorted(missing):
+                c = remote_by_key.get((day, pid))
+                if c is not None:
+                    local.append(dict(c))
+            notes.append("[守卫] 已补进远端发奖 %d 条（%s）" % (len(missing), day))
+    return local, notes
+
+
+def merge_ledger(local_ledger, remote_ledger) -> dict:
+    """逐日逐源取 max（同源同天取 max ⇒ 幂等）。"""
+    out = {d: dict(v) for d, v in (local_ledger or {}).items() if isinstance(v, dict)}
+    for day, amounts in (remote_ledger or {}).items():
+        if not isinstance(amounts, dict):
+            continue
+        row = out.setdefault(day, {})
+        for sid, amount in amounts.items():
+            row[sid] = max(_to_int(row.get(sid)), _to_int(amount))
+    return out
+
+
+def merge_chains(local_chains, remote_chains) -> dict:
+    """链状态合并：firstDate 取最早、lastShinyDate 取最晚。
+
+    firstDate 是链级保底闪光的计时起点 ⇒ 绝不能被覆盖成更晚的。
+    """
+    out = {k: dict(v) for k, v in (local_chains or {}).items() if isinstance(v, dict)}
+    for key, st in (remote_chains or {}).items():
+        if not isinstance(st, dict):
+            continue
+        cur = out.setdefault(key, {})
+        rf = st.get("firstDate")
+        cf = cur.get("firstDate")
+        if rf and (not cf or str(rf) < str(cf)):
+            cur["firstDate"] = rf
+        rl = st.get("lastShinyDate")
+        cl = cur.get("lastShinyDate")
+        if rl and (not cl or str(rl) > str(cl)):
+            cur["lastShinyDate"] = rl
+    return out
+
+
+def merge_remote_state(local: dict, remote: dict) -> tuple[dict, list[str]]:
+    """把远端账本并进本地。返回 (合并后的 state, 说明行列表)。
+
+    **只改 collected / ledger / chains**；其余字段原样保留。
+    """
+    base = dict(local or {})
+    merged_collected, notes = merge_collected(
+        base.get("collected") or [], (remote or {}).get("collected") or [])
+    out = dict(base)
+    out["collected"] = merged_collected
+    out["ledger"] = merge_ledger(base.get("ledger") or {},
+                                 (remote or {}).get("ledger") or {})
+    out["chains"] = merge_chains(base.get("chains") or {},
+                                  (remote or {}).get("chains") or {})
+    return out, notes
