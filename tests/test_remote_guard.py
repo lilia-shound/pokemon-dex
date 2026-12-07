@@ -9,6 +9,8 @@
 另外钉住：合并幂等、只改三个字段、账本取 max、链的 firstDate 取最早。
 """
 
+import base64
+import json
 import unittest
 
 from scripts import remote_guard as rg
@@ -124,6 +126,67 @@ class MergeRemoteStateTest(unittest.TestCase):
         self.assertEqual(once["collected"], twice["collected"])
         self.assertEqual(once["ledger"], twice["ledger"])
         self.assertEqual(notes2, [])
+
+
+class FakeResponse:
+    """最小 urlopen 替身：只给 read()。"""
+
+    def __init__(self, payload: bytes):
+        self._payload = payload
+
+    def read(self):
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FetchRemoteStateTest(unittest.TestCase):
+    def test_fetches_raw_json(self):
+        body = json.dumps({"collected": [{"id": "0796", "date": "2026-12-05"}]})
+        opener = lambda req, timeout=None: FakeResponse(body.encode("utf-8"))
+        state, note = rg.fetch_remote_state("tok", opener=opener)
+        self.assertEqual(len(state["collected"]), 1)
+        self.assertEqual(note, "已读到远端账本")
+
+    def test_decodes_base64_api_shape(self):
+        """标准 API 形状 {"content": "<base64>"} 也要认。"""
+        body = json.dumps({"content": base64.b64encode(
+            json.dumps({"collected": []}).encode("utf-8")).decode("ascii")})
+        opener = lambda req, timeout=None: FakeResponse(body.encode("utf-8"))
+        state, note = rg.fetch_remote_state("tok", opener=opener)
+        self.assertEqual(state["collected"], [])
+
+    def test_missing_token_is_fail_open(self):
+        state, note = rg.fetch_remote_state("")
+        self.assertIsNone(state)
+        self.assertIn("没有 GITHUB_TOKEN", note)
+
+    def test_network_error_is_fail_open(self):
+        def boom(req, timeout=None):
+            raise OSError("network down")
+        state, note = rg.fetch_remote_state("tok", opener=boom)
+        self.assertIsNone(state)
+        self.assertIn("拉取远端失败", note)
+
+    def test_broken_json_is_fail_open(self):
+        opener = lambda req, timeout=None: FakeResponse(b"not json")
+        state, note = rg.fetch_remote_state("tok", opener=opener)
+        self.assertIsNone(state)
+        self.assertIn("跳过校验", note)
+
+
+class MergeWithRemoteTest(unittest.TestCase):
+    def test_fetch_failure_leaves_state_untouched(self):
+        """★ fail-open：拉不到远端就**原样返回**，只带一行说明。"""
+        local = {"collected": [{"id": "0536", "date": "2026-12-04"}], "streak": 3}
+        merged, notes = rg.merge_with_remote(local, token="")
+        self.assertEqual(merged, local)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("[守卫]", notes[0])
 
 
 if __name__ == "__main__":

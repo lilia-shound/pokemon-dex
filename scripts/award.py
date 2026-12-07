@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT))
 from scripts import dex_core as dc  # noqa: E402
 from scripts import ledger as lg  # noqa: E402
 from scripts import push_notify  # noqa: E402
+from scripts import remote_guard as rg  # noqa: E402
 from scripts import sources as src  # noqa: E402
 from scripts import weread_client as wc  # noqa: E402
 
@@ -189,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="只把 dex.json 升到 v2，不抽卡（一次性迁移用）。"
                          "备份在 git 里（git show <commit>:data/dex.json 可取回旧版），"
                          "只该在迁移当天跑一次")
+    ap.add_argument("--no-guard", action="store_true",
+                    help="跳过远端单调守卫（测试 / 离线联调用）")
     ap.add_argument("--date", default=None, help="指定发奖日期 YYYY-MM-DD，默认今天")
     args = ap.parse_args(argv)
 
@@ -202,6 +205,19 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     old = lg.migrate_state(load_state())
+
+    # ★ 远端单调守卫：发奖前把远端 main 的账本并进本地。
+    #   本地账本一回退（拿过期 ref reset、别的窗口推了新 main），
+    #   award.py 会给同一天再抽一只 —— 12-06 出过一次幽灵「迷你冰」。
+    #   守卫是 fail-open：拉不到远端只打印一行，**不影响发奖**。
+    #   ★ 守卫默认开着；DEX_GUARD=off 可以整体关掉 ——
+    #     测试套件用这个开关，免得测试去连 GitHub、把真实账本并进临时账本。
+    guard_on = os.environ.get("DEX_GUARD", "on").strip().lower() != "off"
+    if guard_on and not args.no_guard:
+        old, guard_lines = rg.merge_with_remote(old)
+        for line in guard_lines:
+            print(line)
+
     # 深拷贝：advance_chain 会原地改内层链状态，直接用 old 里的会污染旧 state
     chains = {k: dict(v) for k, v in (old.get("chains") or {}).items()}
 

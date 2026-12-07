@@ -23,6 +23,10 @@ STATE_PATH = "data/notify_state.json"
 WARN_HOUR = 21
 # 微信读书 1 额度 = 900 秒官方口径，但官方计数漏计约三成 ⇒ 体感约 ×1.4
 WARN_MINUTES = 20
+# 「连读断了」的告知时刻（北京时间）
+# ★ 故意不同于上面那两封的 21:00：断链是**状态**不是**催促** ——
+#   早上告诉她「昨天断了，今天读满就能重新开始」才有用。
+BROKEN_HOUR = 9
 
 # 北京时间（UTC+8，无夏令时）
 TZ_SH = datetime.timezone(datetime.timedelta(hours=8))
@@ -41,12 +45,13 @@ def load_state(path: str = STATE_PATH) -> dict:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
-        return {"awarded": [], "streak": {}, "progress": {}}
+        return {"awarded": [], "streak": {}, "progress": {}, "broken": {}}
     if not isinstance(data, dict):
-        return {"awarded": [], "streak": {}, "progress": {}}
+        return {"awarded": [], "streak": {}, "progress": {}, "broken": {}}
     data.setdefault("awarded", [])
     data.setdefault("streak", {})
     data.setdefault("progress", {})
+    data.setdefault("broken", {})
     return data
 
 
@@ -122,6 +127,59 @@ def should_send_progress(credit: int, per_award: int, awarded_today: bool,
     if awarded_today:
         return False
     if now.hour < WARN_HOUR:
+        return False
+    return True
+
+
+def detect_broken_streak(award_dates, today: str) -> tuple[str, int] | None:
+    """连读断在哪天、断掉了几天。
+
+    返回 (断掉的那天, 断掉的连读长度)；**还没断**返回 None。
+
+    判定：存在**一整个被跳过的日**才算断。
+    - today 之前最后一天发过奖的是 last；
+    - 断掉的那天 = last + 1 天；
+    - 若那天 >= today ⇒ 今天还没过完 ⇒ 连读**还没断**（今晚还可能补上）⇒ None；
+    - 否则 ⇒ 断了，长度 = 从 last 往前数连续发奖的天数。
+
+    ★ 为什么不能看 streak：`compute_streak` 在「今天没发奖」时是从**昨天**往前数，
+      所以断链当天 streak 还显示着旧值（看不出来），断了之后又变成 0 ——
+      「快断了」那封要求 streak >= 2，两头都够不着 ⇒ 断链从来没被告知过。
+    """
+    days = sorted({str(d) for d in (award_dates or []) if d})
+    before = [d for d in days if d < today]
+    if not before:
+        return None
+    last = before[-1]
+    try:
+        last_d = datetime.date.fromisoformat(last)
+    except ValueError:
+        return None
+    broken_day = (last_d + datetime.timedelta(days=1)).isoformat()
+    if broken_day >= today:
+        return None          # 今天还没过完 —— 连读还没断
+    dset = set(days)
+    cur = last_d
+    lost = 0
+    while cur.isoformat() in dset:
+        lost += 1
+        cur -= datetime.timedelta(days=1)
+    return broken_day, lost
+
+
+def should_notify_broken(broken, now: datetime.datetime,
+                         already_notified: bool) -> bool:
+    """要不要发「连读断了」。
+
+    - broken 存在（detect_broken_streak 有返回）
+    - 这个缺口还没通知过（幂等键是**断掉的那天**，不是今天）
+    - 北京时间 >= BROKEN_HOUR（早上就说，别等晚上）
+    """
+    if not broken:
+        return False
+    if already_notified:
+        return False
+    if now.hour < BROKEN_HOUR:
         return False
     return True
 
@@ -303,6 +361,35 @@ def build_progress_email(credit: int, per_award: int, streak: int,
     return (subject, html)
 
 
+def build_broken_email(lost: int, broken_day: str, per_award: int = 2) -> tuple[str, str]:
+    """连读断了的邮件：主题 + HTML。
+
+    语气沿用 `build_streak_email`：**温和，不写成警报** ——
+    这个项目的规则是「未达标 = 没有惩罚」，别把它写成警报。
+    """
+    lost = max(1, int(lost or 1))
+    subject = "训练家图鉴 · 连读断了"
+    try:
+        y, m, d = str(broken_day).split("-")
+        day_text = "%s 月 %s 日" % (int(m), int(d))
+    except (ValueError, AttributeError):
+        day_text = str(broken_day)
+    html = (
+        '<div style="%s">'
+        '<div style="font-size:18px;font-weight:700;">连读断了</div>'
+        '<div style="font-size:14px;margin-top:10px;line-height:1.7;">'
+        '你的 <b>%d 天</b>连读在 <b>%s</b>断了 —— 那天没凑够 %d 个额度。<br/>'
+        '<span style="color:#9a8d80;font-size:13px;">'
+        '没有惩罚：今天读满 %d 个额度，连读就从 1 天重新开始。</span></div>'
+        '<a href="%s" style="display:inline-block;margin-top:14px;background:#c8623a;'
+        'color:#fffdf8;padding:10px 22px;border-radius:999px;text-decoration:none;'
+        'font-size:14px;font-weight:600;">去图鉴</a>'
+        '</div>'
+        % (_MAIL_CSS, lost, day_text, int(per_award or 2), int(per_award or 2), SITE_URL)
+    )
+    return subject, html
+
+
 # ---------- 发送 ----------
 
 def send_email(subject: str, html: str, api_key: str | None = None,
@@ -440,6 +527,20 @@ def main(dex_path: str = "data/dex.json", state_path: str = STATE_PATH,
         subject, html = build_streak_email(missing, int(dex.get("streak") or 0), per_award)
         if sender(subject, html):
             state.setdefault("streak", {})[today] = True
+            sent.append(subject)
+        else:
+            skipped.append(subject)
+
+    # ---- 连读断了（补上这个分支：断链当天 streak=0，「快断了」永远不会触发）----
+    broken = detect_broken_streak(
+        [c.get("date") for c in (dex.get("collected") or [])], today)
+    broken_day = broken[0] if broken else ""
+    broken_state = state.get("broken") or {}
+    already_broken = bool(broken_state.get(broken_day)) if broken_day else False
+    if should_notify_broken(broken, now, already_broken):
+        subject, html = build_broken_email(broken[1], broken_day, per_award)
+        if sender(subject, html):
+            state.setdefault("broken", {})[broken_day] = True
             sent.append(subject)
         else:
             skipped.append(subject)

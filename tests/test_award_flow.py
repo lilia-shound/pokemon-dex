@@ -16,12 +16,14 @@ v2 模型下 perAward=2、weread.per=900，所以达标线是 1800 秒。
 import contextlib
 import io
 import json
+import os
 import pathlib
 import tempfile
 import unittest
 from unittest import mock
 
 from scripts import award
+from scripts import remote_guard as rg
 
 # 2026-11-13 / 11-14 00:00 Asia/Shanghai 的桶 key
 KEY_20261113 = 1794499200
@@ -118,6 +120,64 @@ class SameDayAwardTest(unittest.TestCase):
         state = self._state()
         self.assertEqual(len(state["collected"]), 2)
         self.assertEqual(state["collected"][1]["date"], "2026-11-13")
+
+
+class RemoteGuardWiringTest(unittest.TestCase):
+    """守卫接进 award.py 之后：远端已经发过奖的那天，本地**不能**再抽一只。
+
+    这是 2026-12-06「幽灵迷你冰」那类事故的回归。
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dex_path = pathlib.Path(tmp.name) / "dex.json"
+        orig = award.DEX_PATH
+        self.addCleanup(setattr, award, "DEX_PATH", orig)
+        award.DEX_PATH = self.dex_path
+
+    def _remote_state(self):
+        return {
+            "collected": [{"id": "0796", "nameZh": "电束木", "date": DAY,
+                           "shiny": False, "sources": ["weread"], "form": "0796",
+                           "chain": "电束木", "evolutionStage": 0}],
+            "ledger": {DAY: {"weread": 1800}},
+            "chains": {},
+        }
+
+    def test_remote_awarded_day_is_not_awarded_again(self):
+        def fake_guard(state, **kw):
+            merged, notes = rg.merge_remote_state(state, self._remote_state())
+            return merged, notes
+
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"DEX_GUARD": "on"}), \
+             mock.patch.object(award, "fetch_buckets", return_value={KEY_20261114: 1800}), \
+             mock.patch.object(award, "load_config", return_value=CONFIG), \
+             mock.patch.object(award.rg, "merge_with_remote", side_effect=fake_guard):
+            with contextlib.redirect_stdout(out):
+                rc = award.main(["--date", DAY, "--no-push"])
+        self.assertEqual(rc, 0)
+        state = json.loads(self.dex_path.read_text(encoding="utf-8"))
+        # 远端那只被并进来了；本地今天**没有**再抽一只
+        self.assertEqual([c["id"] for c in state["collected"]], ["0796"])
+        self.assertNotIn("★ 获得", out.getvalue())
+        self.assertIn("今天已经发过奖了", out.getvalue())
+
+    def test_no_guard_flag_skips_the_guard(self):
+        called = []
+
+        def fake_guard(state, **kw):
+            called.append(1)
+            return state, []
+
+        with mock.patch.dict(os.environ, {"DEX_GUARD": "on"}), \
+             mock.patch.object(award, "fetch_buckets", return_value={KEY_20261114: 1800}), \
+             mock.patch.object(award, "load_config", return_value=CONFIG), \
+             mock.patch.object(award.rg, "merge_with_remote", side_effect=fake_guard):
+            with contextlib.redirect_stdout(io.StringIO()):
+                award.main(["--date", DAY, "--no-push", "--no-guard"])
+        self.assertEqual(called, [])
 
 
 if __name__ == "__main__":

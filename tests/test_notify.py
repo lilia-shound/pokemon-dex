@@ -89,7 +89,8 @@ class StateFileTest(unittest.TestCase):
     def test_missing_file_gives_an_empty_state(self):
         with tempfile.TemporaryDirectory() as d:
             st = notify.load_state(os.path.join(d, "nope.json"))
-            self.assertEqual(st, {"awarded": [], "streak": {}, "progress": {}})
+            self.assertEqual(st, {"awarded": [], "streak": {}, "progress": {},
+                             "broken": {}})
 
     def test_broken_file_gives_an_empty_state(self):
         with tempfile.TemporaryDirectory() as d:
@@ -481,6 +482,128 @@ class ProgressMailFlowTest(unittest.TestCase):
                     now=datetime.datetime(2026, 12, 1, 10, 0),
                     sender=fake_sender)
         self.assertEqual(sent, [], "早上别催：%r" % (sent,))
+
+
+class BrokenStreakTest(unittest.TestCase):
+    """判定「连读断了」—— 断链当天 streak=0，「快断了」永远不会触发，只能另开一支。"""
+
+    def _dates(self, start, n):
+        d0 = datetime.date.fromisoformat(start)
+        return [(d0 + datetime.timedelta(days=i)).isoformat() for i in range(n)]
+
+    def test_not_broken_when_today_is_awarded(self):
+        today = "2026-12-07"
+        self.assertIsNone(notify.detect_broken_streak(self._dates("2026-12-01", 7), today))
+
+    def test_not_broken_on_the_missing_day_itself(self):
+        """当天没达标 ⇒ 还没过完 ⇒ 连读还没断（由 21:00 的「快断了」负责）。"""
+        today = "2026-12-08"
+        self.assertIsNone(notify.detect_broken_streak(self._dates("2026-12-01", 7), today))
+
+    def test_broken_the_day_after_the_miss(self):
+        today = "2026-12-09"
+        got = notify.detect_broken_streak(self._dates("2026-12-01", 7), today)
+        self.assertEqual(got, ("2026-12-08", 7))
+
+    def test_broken_even_if_she_qualified_today(self):
+        """今天达标了也要说 —— 断链是既成事实。"""
+        today = "2026-12-09"
+        dates = self._dates("2026-12-01", 7) + [today]
+        self.assertEqual(notify.detect_broken_streak(dates, today), ("2026-12-08", 7))
+
+    def test_no_awards_means_nothing_broken(self):
+        self.assertIsNone(notify.detect_broken_streak([], "2026-12-09"))
+
+    def test_single_day_streak_is_reported_too(self):
+        today = "2026-12-03"
+        self.assertEqual(notify.detect_broken_streak(["2026-12-01"], today),
+                         ("2026-12-02", 1))
+
+
+class BrokenNotifyTest(unittest.TestCase):
+    """「连读断了」这封的触发条件、时机与幂等。"""
+
+    def _dex(self, collected, today="2026-12-09"):
+        return {
+            "version": 2,
+            "collected": collected,
+            "streak": 0,
+            "lastAwardDate": collected[-1]["date"] if collected else None,
+            "today": {"date": today, "seconds": 0, "threshold": 1740,
+                      "sources": {}, "credit": 0, "perAward": 2},
+            "ledger": {}, "chains": {},
+        }
+
+    def _write_dex(self, d, dex):
+        p = os.path.join(d, "dex.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(dex, f, ensure_ascii=False)
+        return p
+
+    def _entries(self, start, n):
+        d0 = datetime.date.fromisoformat(start)
+        return [{"id": "%04d" % (1000 + i), "nameZh": "某只",
+                 "date": (d0 + datetime.timedelta(days=i)).isoformat(),
+                 "shiny": False} for i in range(n)]
+
+    def _seed_state(self, d, entries):
+        """把前 7 天都标成「已通知」—— 否则收服邮件会一起发出来。"""
+        p = os.path.join(d, "state.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({"awarded": ["%s#%s" % (e["date"], e["id"]) for e in entries],
+                       "streak": {}, "progress": {}, "broken": {}}, f, ensure_ascii=False)
+        return p
+
+    def test_not_sent_before_nine(self):
+        d = tempfile.mkdtemp()
+        entries = self._entries("2026-12-01", 7)
+        sent = []
+
+        def fake_sender(subject, html, **kw):
+            sent.append(subject)
+            return True
+
+        notify.main(dex_path=self._write_dex(d, self._dex(entries)),
+                    state_path=self._seed_state(d, entries),
+                    now=datetime.datetime(2026, 12, 9, 8, 30),
+                    sender=fake_sender)
+        self.assertEqual(sent, [], "早上别催：%r" % (sent,))
+
+    def test_sent_once_after_nine(self):
+        d = tempfile.mkdtemp()
+        entries = self._entries("2026-12-01", 7)
+        sent = []
+
+        def fake_sender(subject, html, **kw):
+            sent.append(subject)
+            return True
+
+        state_path = self._seed_state(d, entries)
+        dex_path = self._write_dex(d, self._dex(entries))
+        notify.main(dex_path=dex_path, state_path=state_path,
+                    now=datetime.datetime(2026, 12, 9, 9, 30), sender=fake_sender)
+        self.assertEqual(len(sent), 1, "只该有一封：%r" % (sent,))
+        self.assertIn("连读断了", sent[0])
+
+        # 再跑一次 ⇒ 幂等，不再发
+        notify.main(dex_path=dex_path, state_path=state_path,
+                    now=datetime.datetime(2026, 12, 9, 21, 30), sender=fake_sender)
+        self.assertEqual(len(sent), 1, "同一个缺口只说一次：%r" % (sent,))
+
+    def test_not_sent_when_streak_is_intact(self):
+        d = tempfile.mkdtemp()
+        entries = self._entries("2026-12-01", 7) + self._entries("2026-12-08", 1)
+        sent = []
+
+        def fake_sender(subject, html, **kw):
+            sent.append(subject)
+            return True
+
+        notify.main(dex_path=self._write_dex(d, self._dex(entries)),
+                    state_path=self._seed_state(d, entries),
+                    now=datetime.datetime(2026, 12, 9, 9, 30),
+                    sender=fake_sender)
+        self.assertEqual(sent, [], "连读没断就不该发：%r" % (sent,))
 
 
 if __name__ == "__main__":

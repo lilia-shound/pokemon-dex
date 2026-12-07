@@ -24,6 +24,11 @@
 
 from __future__ import annotations
 
+import base64
+import json
+import os
+import urllib.request
+
 
 def _by_date(collected) -> dict[str, set[str]]:
     """把 collected 摊成 {日期: {编号, …}}。缺 date / id 的条目不参与比对。"""
@@ -125,3 +130,59 @@ def merge_remote_state(local: dict, remote: dict) -> tuple[dict, list[str]]:
     out["chains"] = merge_chains(base.get("chains") or {},
                                   (remote or {}).get("chains") or {})
     return out, notes
+
+
+GITHUB_API = "https://api.github.com/repos/{repo}/contents/data/dex.json"
+DEFAULT_REPO = "lilia-shound/pokemon-dex"
+# GitHub API 按 UA 封人机 ⇒ 装一个像浏览器的（和 notify.py 同一个理由）
+BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+
+def fetch_remote_state(token: str, repo: str = DEFAULT_REPO, ref: str = "main",
+                       opener=None, timeout: int = 20) -> tuple[dict | None, str]:
+    """拉远端 main 上的 data/dex.json。
+
+    返回 (state, 说明)。**失败返回 (None, 说明)** —— 调用方据此 fail-open。
+    """
+    if not token:
+        return None, "没有 GITHUB_TOKEN，跳过校验"
+    url = GITHUB_API.format(repo=repo) + "?ref=" + ref
+    req = urllib.request.Request(url, headers={
+        "Authorization": "Bearer " + token,
+        # 要原始文件内容，不要 API 包装（省一次 base64）
+        "Accept": "application/vnd.github.raw",
+        "User-Agent": BROWSER_UA,
+    })
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8")
+    except Exception as exc:  # noqa: BLE001 —— 守卫是旁路，任何失败都只跳过
+        return None, "拉取远端失败，跳过校验（%s）" % exc
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None, "远端不是合法 JSON，跳过校验"
+    # 标准 API 形状：{"content": "<base64>"}
+    if isinstance(data, dict) and "collected" not in data and "content" in data:
+        try:
+            data = json.loads(base64.b64decode(data["content"]).decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            return None, "远端数据读不懂，跳过校验"
+    if not isinstance(data, dict) or "collected" not in data:
+        return None, "远端数据不像账本，跳过校验"
+    return data, "已读到远端账本"
+
+
+def merge_with_remote(local: dict, token: str | None = None, repo: str = DEFAULT_REPO,
+                       ref: str = "main", opener=None) -> tuple[dict, list[str]]:
+    """守卫入口：拉远端 + 合并。**fail-open** —— 拉不到就原样返回 + 一行说明。
+
+    理由：网络抖 ≠ 账本回退。拦住会天天误伤（沙箱到 GitHub 的 TLS 抖动是常态）。
+    """
+    tok = token if token is not None else os.environ.get("GITHUB_TOKEN", "")
+    remote, note = fetch_remote_state(tok, repo=repo, ref=ref, opener=opener)
+    if remote is None:
+        return local, ["[守卫] " + note]
+    merged, notes = merge_remote_state(local, remote)
+    return merged, notes
