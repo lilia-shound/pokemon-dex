@@ -278,18 +278,31 @@
       "form": "0925",
       "chain": "一对鼠",
       "evolutionStage": 1
+    },
+    {
+      "id": "0244",
+      "nameZh": "炎帝",
+      "shiny": false,
+      "at": "2026-12-08T09:18:13.102324+08:00",
+      "date": "2026-12-08",
+      "sources": [
+        "weread"
+      ],
+      "form": "0244",
+      "chain": "炎帝",
+      "evolutionStage": 0
     }
   ],
-  "streak": 7,
-  "lastAwardDate": "2026-12-06",
+  "streak": 1,
+  "lastAwardDate": "2026-12-08",
   "today": {
-    "date": "2026-12-07",
-    "seconds": 261,
+    "date": "2026-12-08",
+    "seconds": 12495,
     "threshold": 1740,
     "sources": {
-      "weread": 261
+      "weread": 12495
     },
-    "credit": 0,
+    "credit": 13,
     "perAward": 2
   },
   "ledger": {
@@ -368,7 +381,10 @@
       "weread": 3272
     },
     "2026-12-07": {
-      "weread": 261
+      "weread": 1446
+    },
+    "2026-12-08": {
+      "weread": 12495
     }
   },
   "chains": {
@@ -431,7 +447,11 @@
     "一对鼠": {
       "firstDate": "2026-12-06",
       "lastShinyDate": null
+    },
+    "炎帝": {
+      "firstDate": "2026-12-08",
+      "lastShinyDate": null
     }
   },
-  "updatedAt": "2026-12-06T23:47:19.966085+08:00"
+  "updatedAt": "2026-12-08T09:18:13.102324+08:00"
 }
