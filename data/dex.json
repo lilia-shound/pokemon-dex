@@ -297,12 +297,12 @@
   "lastAwardDate": "2026-12-08",
   "today": {
     "date": "2026-12-08",
-    "seconds": 19739,
+    "seconds": 30873,
     "threshold": 1740,
     "sources": {
-      "weread": 19739
+      "weread": 30873
     },
-    "credit": 21,
+    "credit": 34,
     "perAward": 2
   },
   "ledger": {
@@ -384,7 +384,7 @@
       "weread": 1446
     },
     "2026-12-08": {
-      "weread": 19739
+      "weread": 30873
     }
   },
   "chains": {
