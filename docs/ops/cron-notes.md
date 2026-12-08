@@ -427,3 +427,31 @@ cron **不用**这个端点（cron 用的是 `/pull`）。
 它**不是**按「今天有没有抽过」判断，而是按「账本里那天有没有发过奖」⇒
 账本一旦回退（少了那条 award），它就会**给同一天再抽一只**。
 ⇒ **账本回退 = 重复发奖**，这是这套系统里最需要防的一种损坏。
+
+### ★ deploy.sh 推 gh-pages 必须先开 HTTP/1.1（2026-12-08 20:17 轮踩到）
+
+- **现象**：同一个 clone，`deploy.sh` 的 **main push 成功**，但 **gh-pages push 5 次重试全挂**
+  （`GnuTLS recv error (-110)` / `gnutls_handshake() failed`）⇒ 站点的「今日额度」面板和热力图没更新。
+- **原因**：deploy.sh 里两条 push 用的都是默认 HTTP/2 + gnutls；沙箱到 GitHub 的 TLS 栈不稳，
+  **HTTP/2 路径更常挂**（clone 那边的经验：默认参数连挂 2 次以上就换 HTTP/1.1）。
+- **修法（跑 deploy.sh 之前先设，worktree 的 push 共用这份 repo config ⇒ gh-pages 一起受益）**：
+  ```
+  cd /workspace/pokemon-reading-dex
+  git config http.version HTTP/1.1
+  git config http.postBuffer 524288000
+  git config http.lowSpeedLimit 0
+  git config http.lowSpeedTime 999
+  ```
+- **结果**：设完再跑 `deploy.sh`，**第一次 gh-pages push 就成**（`+ d5346ac...e7d1a6a HEAD -> gh-pages (forced update)`）。
+- **判读**：deploy.sh 的 main push 失败时会重试到打印 `Everything up-to-date` 才算过；
+  **只有 gh-pages 那步失败才算真失败**（main 成功 ≠ 站点已更新）。
+- **线上校验照旧走 GitHub API**（`contents/dex.json?ref=gh-pages` + Bearer token）
+  ⇒ 本轮验到 gh-pages 的 dex.json sha `1683aca`、today.seconds `30873`、collected `22/1028`。
+
+### 2026-12-08 20:17 轮实况（供参考）
+
+- 投递通道（worker）队列空；issue 投递箱 0 条；两通道都没采纳 ⇒ 不用为它们单独部署。
+- weread 今日 30873 秒（34 额度，远超 2）⇒ **09:17 那轮已抽到炎帝 No.0244**（12-08 09:18:13），本轮「今天已经发过奖了」。
+- 12-07 只 1446 秒 = 1 额度 < 2 ⇒ 未达标 ⇒ 连读断了，**streak = 1 天**。
+- `notify.py` 打印「[通知] 无」= **key 已配但这轮无新内容**（无新宝可梦、streak < 2 不触发提醒），**不是「未配置」**。
+- 部署依据：`data/dex.json` 的 today 块变了（19739 → 30873 秒）+ `data/history.json` 变了（25 天）⇒ 跑了 deploy。
