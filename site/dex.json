@@ -291,16 +291,31 @@
       "form": "0244",
       "chain": "炎帝",
       "evolutionStage": 0
+    },
+    {
+      "id": "0060",
+      "nameZh": "蚊香蝌蚪",
+      "shiny": false,
+      "at": "2026-12-09T23:19:23.046778+08:00",
+      "date": "2026-12-09",
+      "sources": [
+        "weread"
+      ],
+      "form": "0060",
+      "chain": "蚊香蝌蚪",
+      "evolutionStage": 0
     }
   ],
-  "streak": 1,
-  "lastAwardDate": "2026-12-08",
+  "streak": 2,
+  "lastAwardDate": "2026-12-09",
   "today": {
     "date": "2026-12-09",
-    "seconds": 0,
+    "seconds": 2210,
     "threshold": 1740,
-    "sources": {},
-    "credit": 0,
+    "sources": {
+      "weread": 2210
+    },
+    "credit": 2,
     "perAward": 2
   },
   "ledger": {
@@ -383,6 +398,9 @@
     },
     "2026-12-08": {
       "weread": 30883
+    },
+    "2026-12-09": {
+      "weread": 2210
     }
   },
   "chains": {
@@ -449,7 +467,11 @@
     "炎帝": {
       "firstDate": "2026-12-08",
       "lastShinyDate": null
+    },
+    "蚊香蝌蚪": {
+      "firstDate": "2026-12-09",
+      "lastShinyDate": null
     }
   },
-  "updatedAt": "2026-12-08T09:18:13.102324+08:00"
+  "updatedAt": "2026-12-09T23:19:23.046778+08:00"
 }
