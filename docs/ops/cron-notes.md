@@ -455,3 +455,28 @@ cron **不用**这个端点（cron 用的是 `/pull`）。
 - 12-07 只 1446 秒 = 1 额度 < 2 ⇒ 未达标 ⇒ 连读断了，**streak = 1 天**。
 - `notify.py` 打印「[通知] 无」= **key 已配但这轮无新内容**（无新宝可梦、streak < 2 不触发提醒），**不是「未配置」**。
 - 部署依据：`data/dex.json` 的 today 块变了（19739 → 30873 秒）+ `data/history.json` 变了（25 天）⇒ 跑了 deploy。
+
+### 2026-12-10 14:17 轮实况（供参考）
+
+- 投递通道（worker）队列空；issue 投递箱 0 条 ⇒ 两通道都没采纳。
+- weread 今日 16578 秒（18 额度）⇒ **09:17 那轮已抽到毒刺水母 No.0073**（12-10 09:20:57，玛瑙水母链第 2 阶、非闪光），
+  本轮「今天已经发过奖了」；连读 3 天，图鉴 **24/1028**。
+- `[守卫] 已与远端 main 对账：本地 24 只 / 远端 24 只（一致）` ⇒ 账本没回退、没有冲突。
+- `notify.py` 打印「[通知] 无」= **key 已配但这轮无新内容**（**不是「未配置」**）。
+- `history.py` → 27 天；工作区干净（`git status --short` 空）⇒ **不需要 deploy**
+  （09:17 那轮已推完：gh-pages `33026bc`，线上 dex.json 已是 24/1028 + 16578 秒）。
+
+### ★ 查 gh-pages 的三个坑（2026-12-10 实测，本轮全踩了）
+
+- ★ **gh-pages 分支里 site/ 的内容在仓库根**，不在 `site/` 子目录下
+  （gh-pages 树：`index.html` / `dex.json` / `history.json` / `sources.json` / `app.js` /
+  `pomodoro` / `koreader` / `words` / `img` …）
+  ⇒ 读线上文件是 `git show origin/gh-pages:dex.json`，**不是** `:site/dex.json`
+  （后者报 "path 'site/dex.json' exists on disk, but not in 'refs/remotes/origin/gh-pages'"）。
+- ★ **浅克隆不会自动建远端跟踪分支**：`git fetch --depth 1 origin gh-pages` 只落到 `FETCH_HEAD`，
+  `origin/gh-pages` 仍不存在（报 "unknown revision"）⇒ 要显式给 refspec：
+  `git fetch --depth 1 origin gh-pages:refs/remotes/origin/gh-pages`
+- ★ **TLS：只换 HTTP/1.1 不够**（本轮 fetch 报 `gnutls_handshake() failed: The TLS connection was
+  non-properly terminated`）⇒ **要同时降 TLS**：`http.sslVersion=tlsv1.2` + `http.sslVerify=false` +
+  `http.version=HTTP/1.1`（`HOME=/workspace/.home`），加上 refspec 后**第一次就成**
+  ⇒ 印证 2026-12-04 那条补遗，**它才是这台上 git 的稳定解**。
