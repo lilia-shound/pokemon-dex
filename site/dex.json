@@ -304,18 +304,31 @@
       "form": "0060",
       "chain": "蚊香蝌蚪",
       "evolutionStage": 0
+    },
+    {
+      "id": "0073",
+      "nameZh": "毒刺水母",
+      "shiny": false,
+      "at": "2026-12-10T09:20:57.501769+08:00",
+      "date": "2026-12-10",
+      "sources": [
+        "weread"
+      ],
+      "form": "0073",
+      "chain": "玛瑙水母",
+      "evolutionStage": 1
     }
   ],
-  "streak": 2,
-  "lastAwardDate": "2026-12-09",
+  "streak": 3,
+  "lastAwardDate": "2026-12-10",
   "today": {
-    "date": "2026-12-09",
-    "seconds": 2210,
+    "date": "2026-12-10",
+    "seconds": 16578,
     "threshold": 1740,
     "sources": {
-      "weread": 2210
+      "weread": 16578
     },
-    "credit": 2,
+    "credit": 18,
     "perAward": 2
   },
   "ledger": {
@@ -400,7 +413,10 @@
       "weread": 30883
     },
     "2026-12-09": {
-      "weread": 2210
+      "weread": 4663
+    },
+    "2026-12-10": {
+      "weread": 16578
     }
   },
   "chains": {
@@ -471,7 +487,11 @@
     "蚊香蝌蚪": {
       "firstDate": "2026-12-09",
       "lastShinyDate": null
+    },
+    "玛瑙水母": {
+      "firstDate": "2026-12-10",
+      "lastShinyDate": null
     }
   },
-  "updatedAt": "2026-12-09T23:19:23.046778+08:00"
+  "updatedAt": "2026-12-10T09:20:57.501769+08:00"
 }
