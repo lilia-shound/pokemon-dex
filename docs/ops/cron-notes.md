@@ -480,3 +480,30 @@ cron **不用**这个端点（cron 用的是 `/pull`）。
   non-properly terminated`）⇒ **要同时降 TLS**：`http.sslVersion=tlsv1.2` + `http.sslVerify=false` +
   `http.version=HTTP/1.1`（`HOME=/workspace/.home`），加上 refspec 后**第一次就成**
   ⇒ 印证 2026-12-04 那条补遗，**它才是这台上 git 的稳定解**。
+
+### 2026-12-10 20:17 轮实况（供参考）
+
+- 投递通道（worker）队列空；issue 投递箱 0 条 ⇒ 两通道都没采纳。
+- weread 今日 16578 秒（18 额度，远超 2）⇒ **09:17 那轮已抽到毒刺水母 No.0073**
+  （12-10 09:20:57，玛瑙水母链第 2 阶、非闪光），本轮「今天已经发过奖了」；
+  连读 3 天，图鉴 **24/1028**。
+- `[守卫] 已与远端 main 对账：本地 24 只 / 远端 24 只（一致）` ⇒ 账本没回退、没有冲突。
+- `notify.py` 打印「[通知] 无」= **key 已配但这轮无新内容**（**不是「未配置」**）。
+- `history.py` → 27 天；工作区干净（`git status --short` 空）⇒ **不需要 deploy**。
+- ★ **本轮是空跑**：没有任何数据变化（`data/dex.json` 的 today 块与 14:17 轮完全一致，
+  线上 gh-pages 的 dex.json 也是 `9183a86` / 24 只 / 16578 秒）⇒ **一次 deploy 都没跑**。
+
+### ★ gh-pages 的 fetch 配方并不总是管用（2026-12-10 20:17 轮实测）
+
+- **现象**：上面那条「降 TLS + 显式 refspec」的配方，本轮**连挂 3 次全失败**
+  （`GnuTLS recv error (-110)` / `gnutls_handshake() failed: The TLS connection was non-properly
+  terminated` / `curl 52 Empty reply from server`）⇒ **它不是万能解，只是「多数时候能成」**。
+- ★ **clone 那边也是同一套脾气**：默认参数第一次直接 `Empty reply from server`，
+  换 HTTP/1.1 加重试才成 ⇒ **重试次数要留着，别一挂就换方向**。
+- ★ **查线上内容别死磕 `git fetch gh-pages` —— 走 GitHub API / 直接 curl 更稳**：
+  - `GET https://api.github.com/repos/lilia-shound/pokemon-dex/contents/dex.json?ref=gh-pages`
+    + `Authorization: Bearer $GITHUB_TOKEN` ⇒ base64 解 `content` 就能拿到线上账本
+    （本轮验到 sha `9183a86`、collected 24/1028、today.seconds 16578）。
+  - 或直接 `curl https://lilia-shound.github.io/pokemon-dex/dex.json`（走 CDN，绕开 git）
+    ⇒ 本轮同样验到 24/1028 + 16578 秒。
+  - 两条路都通 ⇒ **「fetch 失败」不等于「线上没更新」**，别急着重跑 deploy 把 gh-pages 再推一遍。
