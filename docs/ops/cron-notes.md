@@ -572,3 +572,47 @@ cron **不用**这个端点（cron 用的是 `/pull`）。
 - ★ 本轮开局是**全新沙箱** ⇒ 目录不在，先 clone（**直接用 HTTP/1.1 配方**，一次就成，
   2201 个文件）；推 main 前 `git fetch --depth 1 origin main:refs/remotes/origin/main`
   一次就成、远端与本地同为 `84752ad`（0/0 分歧）⇒ 推送是 fast-forward。
+### ★ deploy.sh 可能被沙箱前台超时杀掉，但推送其实已经成功（2026-12-11 23:17 轮踩到）
+
+- **现象**：跑 `bash scripts/deploy.sh` 时，**命令在 270 秒被沙箱砍掉**（没有任何输出），
+  看着像「部署失败」。
+- **但两条 push 其实都成功了**：事后用 `git ls-remote` 核对远端 ref：
+  - `refs/heads/main` = `a848970`（= 本地 HEAD，完全一致）
+  - `refs/heads/gh-pages` = `18dc867`（= 本地 ghp 分支那个提交）
+  ⇒ **脚本是在 push 成功之后、收尾 echo 之前挂住的**（老毛病：沙箱 TLS 栈会在
+  「推送已经成功之后」挂住不退出 ⇒ deploy.sh 里才给 push 加了 `timeout 120`）。
+- ★ **判据**：**别用「命令有没有退出」判断部署成没成，要用 `git ls-remote` 核对远端 ref**：
+  ```
+  timeout 60 git -c http.version=HTTP/1.1 ls-remote \
+    https://github.com/lilia-shound/pokemon-dex.git refs/heads/main refs/heads/gh-pages
+  ```
+- ★ **注意 deploy.sh 推的是 raw URL（`$PUSH_URL`），不是 `origin` 这个 remote 名**
+  ⇒ **push 成功不会更新 `origin/main` 这个远端跟踪分支** ⇒ 用
+  `git rev-list --left-right --count origin/main...HEAD` 判断会一直显示「本地领先 1 个」，
+  **那是假象，别据此重推**（gh-pages 是 force push，重推会白白改写一次发布历史）。
+- ★ **deploy.sh 的最坏耗时超过沙箱前台上限**：推送循环
+  `5 × timeout 120 + 4 × sleep 7 ≈ 628 秒` ⇒ 在只有 270 秒前台上限的环境里，
+  **deploy.sh 要放后台跑**（或分步手动推），否则会在推送循环里被砍掉。
+- ★ **`ls-remote` 也要重试**：本轮前 3 次分别挂在 `Empty reply from server` /
+  `gnutls_handshake() failed: The TLS connection was non-properly terminated`，
+  第 4 次才成 ⇒ **重试 3-5 次是常态，不是异常**。
+
+### 2026-12-11 23:17 轮实况（供参考）
+
+- 投递通道（worker）队列空；issue 投递箱 0 条 ⇒ 两通道都没采纳。
+- ★ **今日桶终于有数据了**：weread 今日 **1416 秒**（23.6 分钟）= **1 个额度**，
+  阈值 1740 秒（2 个额度，含 60 秒容差）⇒ **未达标，今天没有宝可梦**。
+  ⇒ 与 09:17 / 14:17 / 20:17 三轮的「桶值 None / 0 秒」不同 ⇒
+  **延迟上报在 23:17 这轮才落库**（但量不够，仍要等次日 09:17 兜底补发）。
+- `[守卫] 已与远端 main 对账：本地 24 只 / 远端 24 只（一致）` ⇒ 账本没回退、没有冲突。
+- ★ **notify.py 本轮发了 2 封邮件**（「训练家图鉴 · 今天 1/2 个额度」+「今天的连读还差 1 个额度」）：
+  23:18 ≥ 21:00 + 连读 3 天（≥2）+ 当天没达标 + 当天没发过 ⇒ 两个分支同时触发。
+  ★ 这是 12-11 当天的**第一次**发信（前三轮都因 < 21:00 没触发）。
+- `history.py` → **28 天**（新增 12-11 = weread 1416）。
+- ★ **本轮不是空跑**：`data/dex.json`（today 块 0 → 1416 秒、credit 0 → 1）+
+  `data/history.json`（28 天）+ `data/notify_state.json` 都变了 ⇒ **跑了 deploy.sh**；
+  ★ 但 **deploy.sh 被沙箱 270 秒前台超时砍掉**，事后核对
+  **main `a848970` / gh-pages `18dc867` 都已推上去**（见上面那条）。
+- 线上已验（CDN 直查）：dex.json → today 12-11 / 1416 秒 / credit 1 / collectedCount 24；
+  history.json → 28 天、末日 12-11 = 1416 ⇒ **站点「今日额度」面板和热力图都是新的**。
+- ★ 本轮开局是**全新沙箱** ⇒ 目录不在，**直接用 HTTP/1.1 配方 clone 一次就成**（2201 个文件）。
