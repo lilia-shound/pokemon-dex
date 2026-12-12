@@ -1,0 +1,503 @@
+{
+  "version": 2,
+  "collected": [
+    {
+      "id": "0563",
+      "nameZh": "迭失棺",
+      "shiny": false,
+      "at": "2026-11-14T14:43:44.097585+08:00",
+      "date": "2026-11-14",
+      "sources": [
+        "weread"
+      ],
+      "form": "0563",
+      "chain": "哭哭面具",
+      "evolutionStage": 1
+    },
+    {
+      "id": "1012",
+      "nameZh": "斯魔茶",
+      "shiny": false,
+      "at": "2026-11-15T15:50:16.858315+08:00",
+      "date": "2026-11-15",
+      "sources": [
+        "weread"
+      ],
+      "form": "1012",
+      "chain": "斯魔茶",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0025",
+      "nameZh": "皮卡丘",
+      "shiny": false,
+      "at": "2026-11-16T10:45:34.244553+08:00",
+      "date": "2026-11-16",
+      "sources": [
+        "weread"
+      ],
+      "form": "0025",
+      "chain": "皮丘",
+      "evolutionStage": 1
+    },
+    {
+      "id": "0975",
+      "nameZh": "浩大鲸",
+      "shiny": false,
+      "at": "2026-11-17T21:54:34.362286+08:00",
+      "date": "2026-11-17",
+      "sources": [
+        "weread"
+      ],
+      "form": "0975",
+      "chain": "走鲸",
+      "evolutionStage": 1
+    },
+    {
+      "id": "0239",
+      "nameZh": "电击怪",
+      "shiny": false,
+      "at": "2026-11-18T09:18:33.637818+08:00",
+      "date": "2026-11-18",
+      "sources": [
+        "weread"
+      ],
+      "form": "0239",
+      "chain": "电击怪",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0373",
+      "nameZh": "暴飞龙",
+      "shiny": false,
+      "at": "2026-11-20T19:36:18.749461+08:00",
+      "date": "2026-11-20",
+      "sources": [
+        "weread"
+      ],
+      "form": "0373",
+      "chain": "宝贝龙",
+      "evolutionStage": 2
+    },
+    {
+      "id": "0471",
+      "nameZh": "冰伊布",
+      "shiny": false,
+      "at": "2026-11-21T19:24:08.986564+08:00",
+      "date": "2026-11-21",
+      "sources": [
+        "weread",
+        "pom"
+      ],
+      "form": "0471",
+      "chain": "伊布",
+      "evolutionStage": 1
+    },
+    {
+      "id": "0163",
+      "nameZh": "咕咕",
+      "shiny": false,
+      "at": "2026-11-22T12:09:48.847616+08:00",
+      "date": "2026-11-22",
+      "sources": [
+        "weread",
+        "pom"
+      ],
+      "form": "0163",
+      "chain": "咕咕",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0961",
+      "nameZh": "三海地鼠",
+      "shiny": false,
+      "at": "2026-11-23T16:22:27.947163+08:00",
+      "date": "2026-11-23",
+      "sources": [
+        "weread",
+        "pom"
+      ],
+      "form": "0961",
+      "chain": "海地鼠",
+      "evolutionStage": 1
+    },
+    {
+      "id": "0838",
+      "nameZh": "大炭车",
+      "shiny": false,
+      "at": "2026-11-24T22:01:13.853857+08:00",
+      "date": "2026-11-24",
+      "sources": [
+        "weread"
+      ],
+      "form": "0838",
+      "chain": "小炭仔",
+      "evolutionStage": 1
+    },
+    {
+      "id": "0361",
+      "nameZh": "雪童子",
+      "shiny": false,
+      "at": "2026-11-25T15:17:57.835984+08:00",
+      "date": "2026-11-25",
+      "sources": [
+        "weread"
+      ],
+      "form": "0361",
+      "chain": "雪童子",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0449",
+      "nameZh": "沙河马",
+      "shiny": false,
+      "at": "2026-11-26T17:46:50.767640+08:00",
+      "date": "2026-11-26",
+      "sources": [
+        "weread",
+        "pom"
+      ],
+      "form": "0449",
+      "chain": "沙河马",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0866",
+      "nameZh": "踏冰人偶",
+      "shiny": false,
+      "at": "2026-11-30T21:58:30.575478+08:00",
+      "date": "2026-11-27",
+      "sources": [
+        "weread"
+      ],
+      "form": "0866",
+      "chain": "魔尼尼",
+      "evolutionStage": 2
+    },
+    {
+      "id": "0816",
+      "nameZh": "泪眼蜥",
+      "shiny": false,
+      "at": "2026-11-30T21:58:30.575478+08:00",
+      "date": "2026-11-28",
+      "sources": [
+        "weread"
+      ],
+      "form": "0816",
+      "chain": "泪眼蜥",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0431",
+      "nameZh": "魅力喵",
+      "shiny": false,
+      "at": "2026-11-30T21:58:30.575478+08:00",
+      "date": "2026-11-30",
+      "sources": [
+        "weread"
+      ],
+      "form": "0431",
+      "chain": "魅力喵",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0385",
+      "nameZh": "基拉祈",
+      "shiny": false,
+      "at": "2026-12-02T00:19:44.790754+08:00",
+      "date": "2026-12-01",
+      "sources": [
+        "weread"
+      ],
+      "form": "0385",
+      "chain": "基拉祈",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0495",
+      "nameZh": "藤藤蛇",
+      "shiny": false,
+      "at": "2026-12-02T15:18:57.653676+08:00",
+      "date": "2026-12-02",
+      "sources": [
+        "weread",
+        "pom"
+      ],
+      "form": "0495",
+      "chain": "藤藤蛇",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0445",
+      "nameZh": "烈咬陆鲨",
+      "shiny": false,
+      "at": "2026-12-03T22:33:26.998723+08:00",
+      "date": "2026-12-03",
+      "sources": [
+        "weread"
+      ],
+      "form": "0445",
+      "chain": "圆陆鲨",
+      "evolutionStage": 2
+    },
+    {
+      "id": "0536",
+      "nameZh": "蓝蟾蜍",
+      "shiny": false,
+      "at": "2026-12-04T23:52:49.839538+08:00",
+      "date": "2026-12-04",
+      "sources": [
+        "weread"
+      ],
+      "form": "0536",
+      "chain": "圆蝌蚪",
+      "evolutionStage": 1
+    },
+    {
+      "id": "0796",
+      "nameZh": "电束木",
+      "shiny": false,
+      "at": "2026-12-05T22:39:39.940734+08:00",
+      "date": "2026-12-05",
+      "sources": [
+        "weread"
+      ],
+      "form": "0796",
+      "chain": "电束木",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0925",
+      "nameZh": "一家鼠",
+      "shiny": false,
+      "at": "2026-12-06T23:41:21.741730+08:00",
+      "date": "2026-12-06",
+      "sources": [
+        "weread"
+      ],
+      "form": "0925",
+      "chain": "一对鼠",
+      "evolutionStage": 1
+    },
+    {
+      "id": "0244",
+      "nameZh": "炎帝",
+      "shiny": false,
+      "at": "2026-12-08T09:18:13.102324+08:00",
+      "date": "2026-12-08",
+      "sources": [
+        "weread"
+      ],
+      "form": "0244",
+      "chain": "炎帝",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0060",
+      "nameZh": "蚊香蝌蚪",
+      "shiny": false,
+      "at": "2026-12-09T23:19:23.046778+08:00",
+      "date": "2026-12-09",
+      "sources": [
+        "weread"
+      ],
+      "form": "0060",
+      "chain": "蚊香蝌蚪",
+      "evolutionStage": 0
+    },
+    {
+      "id": "0073",
+      "nameZh": "毒刺水母",
+      "shiny": false,
+      "at": "2026-12-10T09:20:57.501769+08:00",
+      "date": "2026-12-10",
+      "sources": [
+        "weread"
+      ],
+      "form": "0073",
+      "chain": "玛瑙水母",
+      "evolutionStage": 1
+    }
+  ],
+  "streak": 0,
+  "lastAwardDate": "2026-12-10",
+  "today": {
+    "date": "2026-12-12",
+    "seconds": 4,
+    "threshold": 1740,
+    "sources": {
+      "weread": 4
+    },
+    "credit": 0,
+    "perAward": 2
+  },
+  "ledger": {
+    "2026-11-14": {
+      "weread": 1782
+    },
+    "2026-11-15": {
+      "weread": 1795
+    },
+    "2026-11-16": {
+      "weread": 1936
+    },
+    "2026-11-17": {
+      "weread": 1808
+    },
+    "2026-11-18": {
+      "weread": 1776
+    },
+    "2026-11-19": {
+      "weread": 121
+    },
+    "2026-11-20": {
+      "weread": 1796
+    },
+    "2026-11-21": {
+      "weread": 1245,
+      "pom": 25
+    },
+    "2026-11-22": {
+      "pom": 25,
+      "weread": 1753
+    },
+    "2026-11-23": {
+      "pom": 25,
+      "weread": 1800
+    },
+    "2026-11-24": {
+      "weread": 2865
+    },
+    "2026-11-25": {
+      "weread": 5403
+    },
+    "2026-11-26": {
+      "weread": 1508,
+      "pom": 25
+    },
+    "2026-11-27": {
+      "weread": 1784
+    },
+    "2026-11-28": {
+      "weread": 1783
+    },
+    "2026-11-29": {
+      "weread": 1714
+    },
+    "2026-11-30": {
+      "weread": 1786
+    },
+    "2026-12-01": {
+      "weread": 3731
+    },
+    "2026-12-02": {
+      "pom": 25,
+      "weread": 1700
+    },
+    "2026-12-03": {
+      "weread": 3548
+    },
+    "2026-12-04": {
+      "weread": 3509
+    },
+    "2026-12-05": {
+      "weread": 3570
+    },
+    "2026-12-06": {
+      "weread": 3272
+    },
+    "2026-12-07": {
+      "weread": 1446
+    },
+    "2026-12-08": {
+      "weread": 30883
+    },
+    "2026-12-09": {
+      "weread": 4663
+    },
+    "2026-12-10": {
+      "weread": 16701
+    },
+    "2026-12-11": {
+      "weread": 1416
+    },
+    "2026-12-12": {
+      "weread": 4
+    }
+  },
+  "chains": {
+    "宝贝龙": {
+      "firstDate": "2026-11-20",
+      "lastShinyDate": null
+    },
+    "伊布": {
+      "firstDate": "2026-11-21",
+      "lastShinyDate": null
+    },
+    "海地鼠": {
+      "firstDate": "2026-11-23",
+      "lastShinyDate": null
+    },
+    "小炭仔": {
+      "firstDate": "2026-11-24",
+      "lastShinyDate": null
+    },
+    "雪童子": {
+      "firstDate": "2026-11-25",
+      "lastShinyDate": null
+    },
+    "沙河马": {
+      "firstDate": "2026-11-26",
+      "lastShinyDate": null
+    },
+    "魔尼尼": {
+      "firstDate": "2026-11-27",
+      "lastShinyDate": null
+    },
+    "泪眼蜥": {
+      "firstDate": "2026-11-28",
+      "lastShinyDate": null
+    },
+    "魅力喵": {
+      "firstDate": "2026-11-30",
+      "lastShinyDate": null
+    },
+    "基拉祈": {
+      "firstDate": "2026-12-01",
+      "lastShinyDate": null
+    },
+    "藤藤蛇": {
+      "firstDate": "2026-12-02",
+      "lastShinyDate": null
+    },
+    "圆陆鲨": {
+      "firstDate": "2026-12-03",
+      "lastShinyDate": null
+    },
+    "圆蝌蚪": {
+      "firstDate": "2026-12-04",
+      "lastShinyDate": null
+    },
+    "电束木": {
+      "firstDate": "2026-12-05",
+      "lastShinyDate": null
+    },
+    "一对鼠": {
+      "firstDate": "2026-12-06",
+      "lastShinyDate": null
+    },
+    "炎帝": {
+      "firstDate": "2026-12-08",
+      "lastShinyDate": null
+    },
+    "蚊香蝌蚪": {
+      "firstDate": "2026-12-09",
+      "lastShinyDate": null
+    },
+    "玛瑙水母": {
+      "firstDate": "2026-12-10",
+      "lastShinyDate": null
+    }
+  },
+  "updatedAt": "2026-12-10T09:20:57.501769+08:00"
+}
