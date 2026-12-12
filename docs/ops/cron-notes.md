@@ -659,3 +659,26 @@ cron **不用**这个端点（cron 用的是 `/pull`）。
 - 线上已验（CDN 直查）：dex.json → 24 只 / today 12-12 / 4 秒 / credit 0 / streak 0 / lastAward 12-10；
   history.json → 29 天、末日 12-12 = 4 ⇒ 站点「今日额度」面板和热力图都是新的。
 - ★ 本轮开局是**全新沙箱** ⇒ 目录不在，**直接用 HTTP/1.1 配方 clone 一次就成**（2201 个文件）。
+
+### 2026-12-12 20:17 轮实况（供参考）
+
+- 本轮开局是**全新沙箱** ⇒ 目录不在，用 **HTTP/1.1 配方 clone 一次就成**（2201 个文件）。
+- ★ **工具侧新坑（PTC）**：本轮 `run_code` 的第一个 bash 子调用卡死（`ls` 一直没返回），
+  之后**整轮 `run_code` 都被拒**（`PTC_PREVIOUS_CALL_PENDING` → 「No new child operation was admitted」），
+  连纯 JS 程序都进不去 ⇒ 最后是 **spawn 一个 General 子 agent** 跑完的全部步骤。
+  ⇒ **下一轮若撞到同样的报错，别在 `run_code` 上死循环重试，直接开子 agent。**
+- 投递通道（worker）队列空；issue 投递箱 0 条 ⇒ 两通道都没采纳。
+- 今日桶 key 1797004800，weread 今日 **4 秒**（与 14:17 那轮**一模一样，没再涨**）⇒ 额度 **0/2**
+  ⇒ **未达标，今天没有宝可梦**。
+  ⇒ 20:17 这个点微信读书仍然只上报了 4 秒；**关键轮是 23:17**（延迟上报窗口），
+  兜底仍是**次日 09:17 补发**（`award.py` 一次结清所有待发奖日）。
+- `[守卫] 已与远端 main 对账：本地 24 只 / 远端 24 只（一致）` ⇒ 账本没回退、没有冲突。
+- `notify.py` → **`[通知] 无`** ⇒ 本轮**没发邮件**。
+  这**不是「未配置」**（key 是配好的）：12-12 的「连读断了」那封 09:17 已经发过
+  （`notify_state.broken` 里 `2026-12-11` 已记），今天没达标、streak 0 ⇒ 提醒分支同样不触发。
+- `history.py` ⇒ **29 天**（与 14:17 那轮相同；12-12 仍只有 4 秒，没多出新的一天）。
+- ★ **本轮确实是空跑**：`data/dex.json` / `data/history.json` / `site/dex.json` / `data/notify_state.json`
+  四份文件的工作区 md5 与 `git show HEAD:<file>` **完全一致** ⇒ 零改动
+  ⇒ **没跑 deploy.sh**（五个触发条件全不满足）。
+  ⇒ 只把这份运维笔记提交并推了 main（**docs-only**，不动 `site/`、不动 gh-pages）。
+- 图鉴维持 **24/1028**、streak 0、lastAward 2026-12-10；HEAD 与 `origin/main` 同步。
