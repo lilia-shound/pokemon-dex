@@ -319,16 +319,14 @@
       "evolutionStage": 1
     }
   ],
-  "streak": 3,
+  "streak": 0,
   "lastAwardDate": "2026-12-10",
   "today": {
-    "date": "2026-12-11",
-    "seconds": 1416,
+    "date": "2026-12-12",
+    "seconds": 0,
     "threshold": 1740,
-    "sources": {
-      "weread": 1416
-    },
-    "credit": 1,
+    "sources": {},
+    "credit": 0,
     "perAward": 2
   },
   "ledger": {
