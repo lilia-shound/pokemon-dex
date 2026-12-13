@@ -682,3 +682,34 @@ cron **不用**这个端点（cron 用的是 `/pull`）。
   ⇒ **没跑 deploy.sh**（五个触发条件全不满足）。
   ⇒ 只把这份运维笔记提交并推了 main（**docs-only**，不动 `site/`、不动 gh-pages）。
 - 图鉴维持 **24/1028**、streak 0、lastAward 2026-12-10；HEAD 与 `origin/main` 同步。
+### 2026-12-13 10:17 看门狗轮实况（供参考）
+
+- ★ **主 cron 又被平台自动暂停了**（`enabled=false`）⇒ 看门狗第 3 次撞上「静默暂停」
+  （前两次：12-03 停了 28 小时、12-04 才建了看门狗）。
+  ⇒ **12-12 20:17 之后再也没有新轮次**：**12-12 23:17 与 12-13 09:17 两轮被漏掉**。
+  ⇒ 已用 `cron_update {"task_id":"463191742394721","enabled":true}` 恢复（只传 enabled，别的不传）。
+- 本轮由**看门狗**（task `470409217744997`）代跑补判定，跑的是同一套 6 步
+  （collect_worker → collect_reports → check_today → award → notify → history → deploy），
+  口径一行没改。
+- 投递通道（worker）队列空；issue 投递箱 0 条 ⇒ 两通道都没采纳。
+- 今日桶 key None（0 秒）⇒ 额度 **0/2** ⇒ **未达标，今天没有宝可梦**。
+  ⇒ 10:18 这个点微信读书还没上报今天的量，属正常（延迟上报）；
+  兜底仍是今天 14:17 / 20:17 / 23:17 那几轮，最坏次日 09:17 补发。
+- ★ **12-12 那天最终也只有 4 秒**（0 个额度，monthly 桶里查到的）⇒ 那天同样没达标
+  ⇒ **没有待发奖日** ⇒ award.py 本轮**没有补发**（输出里没有任何「★ 获得」）。
+  ⇒ 漏掉的那两轮**没有造成漏发奖**（只是少看了两次读数）。
+- `[守卫] 已与远端 main 对账：本地 24 只 / 远端 24 只（一致）` ⇒ 账本没回退、没有冲突。
+- `notify.py` → **`[通知] 无`** ⇒ 本轮**没发邮件**（key 是配好的，**不是「未配置」**；
+  今天没达标、streak 0 < 2 ⇒ 「结算进度」「连读提醒」两个分支都不触发；
+  「连读断了」那封 12-12 09:17 已经发过，`notify_state.broken` 里 `2026-12-11` 已记）。
+- `history.py` → **29 天**（与 12-12 那轮相同；12-13 还没数据）。
+- ★ **本轮不是空跑**：`data/dex.json` 的 today 块从 12-12 / 4 秒 → **12-13 / 0 秒**、
+  `data/history.json` 的 updatedAt → 12-13 ⇒ **跑了 deploy.sh**
+  （main `4ba1d44` / gh-pages `d1f9b57`；gh-pages **第一次 push 就成**，没走重试）。
+- 线上已验（GitHub API 查 gh-pages 的 blob sha）：dex.json sha `0f94b3d`
+  （24 只 / today 12-13 / 0 秒 / credit 0 / streak 0 / lastAward 12-10）、
+  history.json sha `64d1cdf`（29 天 / updatedAt 12-13）⇒ 站点「今日额度」面板和热力图都是新的。
+  ★ 本轮的 main push 也用 `git ls-remote` 核对过：main `4ba1d44` = 本地 HEAD，gh-pages `d1f9b57`。
+- ★ 本轮开局是**全新沙箱** ⇒ 目录不在，**直接用 HTTP/1.1 配方 clone 一次就成**（2201 个文件）。
+- 图鉴维持 **24/1028**、streak 0、lastAward 2026-12-10。
+
