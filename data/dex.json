@@ -322,7 +322,7 @@
   "streak": 0,
   "lastAwardDate": "2026-12-10",
   "today": {
-    "date": "2026-12-13",
+    "date": "2026-12-14",
     "seconds": 0,
     "threshold": 1740,
     "sources": {},
@@ -330,9 +330,6 @@
     "perAward": 2
   },
   "ledger": {
-    "2026-11-14": {
-      "weread": 1782
-    },
     "2026-11-15": {
       "weread": 1795
     },
